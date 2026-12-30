@@ -259,7 +259,7 @@ def _open_browser(args) -> None:
     def wait() -> None:
         for _ in range(120):
             if _port_open(args.port):
-                webbrowser.open(f"http://localhost:{args.port}")
+                webbrowser.open(f"http://127.0.0.1:{args.port}")
                 return
             time.sleep(0.5)
 
@@ -270,7 +270,7 @@ def _open_browser(args) -> None:
 def _already_running(args) -> bool:
     if not _port_open(args.port):
         return False
-    print(f"The clip agent seems to be running already: http://localhost:{args.port}")
+    print(f"The clip agent seems to be running already: http://127.0.0.1:{args.port}")
     print("If that page shows something else, start with another number: clipagent start --port 8600")
     return True
 
@@ -289,7 +289,7 @@ def cmd_start(args, db: Database, settings: Settings) -> int:
         _dashboard_command(args.port, "clipagent.serve"), env=_child_environment(args), stdin=subprocess.PIPE
     )
     _open_browser(args)
-    print(f"Dashboard: http://localhost:{args.port}  (Ctrl+C stops everything)")
+    print(f"Dashboard: http://127.0.0.1:{args.port}  (Ctrl+C stops everything)")
     try:
         return cmd_worker(args, db, settings)
     finally:

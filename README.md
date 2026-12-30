@@ -51,7 +51,7 @@ The commands below need the program's folder on the path: run `source .venv/bin/
 clipagent start
 ```
 
-This runs the worker and opens the dashboard at http://localhost:8501. Record an authorization, add a video, and
+This runs the worker and opens the dashboard at http://127.0.0.1:8501. Record an authorization, add a video, and
 review the clips when they appear.
 
 The same from the command line:

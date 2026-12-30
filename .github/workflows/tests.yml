@@ -40,7 +40,7 @@ jobs:
           $ok = $false
           foreach ($i in 1..60) {
             Start-Sleep 2
-            try { if ((Invoke-WebRequest http://localhost:8501/_stcore/health -TimeoutSec 2).Content -match "ok") { $ok = $true; break } } catch {}
+            try { if ((Invoke-WebRequest http://127.0.0.1:8501/_stcore/health -TimeoutSec 2).Content -match "ok") { $ok = $true; break } } catch {}
           }
           taskkill /PID $p.Id /T /F | Out-Null
           if (-not $ok) { throw "The dashboard did not start" }
@@ -67,7 +67,7 @@ jobs:
       - name: Start script
         run: |
           ./start-mac.command & pid=$!
-          for i in $(seq 60); do curl -sf http://localhost:8501/_stcore/health && ok=1 && break; sleep 2; done
+          for i in $(seq 60); do curl -sf http://127.0.0.1:8501/_stcore/health && ok=1 && break; sleep 2; done
           kill $pid; wait $pid || true
           [ "$ok" = 1 ]
       - name: Tests

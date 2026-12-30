@@ -266,3 +266,13 @@ Not tested: real camera footage of this length, and more than 60 minutes.
 - Not testable on GitHub: double-clicking, security warnings of Windows and Mac, and the Urdu question of the setup.
 
 Full test suite with the real Whisper model included: 229 passed, none skipped.
+
+## Task 6 and 9: real Macs
+
+- The first Mac jobs waited 15 minutes and more without getting a computer ("capacity constraints"). A later one did.
+- Run 52764594975, Apple-chip Mac: setup script, start script and 221 tests passed. The setup's special step was needed
+  there: the usual Homebrew FFmpeg cannot write captions, so the script installed the full version.
+- 8 tests were skipped on the Mac: the Whisper test, and 7 that need a synthesized voice FFmpeg lacks there. They now
+  use the Mac's own voice.
+- The Windows start check failed once although the dashboard ran. `localhost` costs Windows about 2 seconds per try,
+  the check's time limit. The check and the program now use 127.0.0.1.

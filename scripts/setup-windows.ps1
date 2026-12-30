@@ -61,7 +61,7 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
     if ($LASTEXITCODE -ne 0) { Stop-Setup "The program folder could not be prepared. Is the disk full?" }
 }
 & .venv\Scripts\python.exe -m pip install --quiet --upgrade pip
-& .venv\Scripts\python.exe -m pip install --quiet --upgrade --editable .
+& .venv\Scripts\python.exe -m pip install --quiet --upgrade --prefer-binary --editable .
 if ($LASTEXITCODE -ne 0) { Stop-Setup "Downloading the program parts failed. Check your internet connection and run this again." }
 if (-not (Test-Path "config.toml")) { Copy-Item "config.example.toml" "config.toml" }
 

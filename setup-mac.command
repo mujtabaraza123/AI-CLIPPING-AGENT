@@ -44,7 +44,7 @@ echo
 echo "Step 2 of 4: the clip agent"
 [ -x .venv/bin/python ] || "$PYTHON" -m venv .venv || stop "The program folder could not be prepared. Is the disk full?"
 .venv/bin/python -m pip install --quiet --upgrade pip
-.venv/bin/python -m pip install --quiet --upgrade --editable . ||
+.venv/bin/python -m pip install --quiet --upgrade --prefer-binary --editable . ||
   stop "Downloading the program parts failed. Check your internet connection and run this again."
 [ -f config.toml ] || cp config.example.toml config.toml
 chmod +x start-mac.command

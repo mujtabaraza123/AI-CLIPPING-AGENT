@@ -282,3 +282,6 @@ Full test suite with the real Whisper model included: 229 passed, none skipped.
   for Intel Macs and builds each one from source. The Mac setup now takes Python, FFmpeg and Deno ready-made from
   conda-forge (free), on every Mac, into the folder `.tools`. No Homebrew and no Mac password are needed any more.
   Rehearsed on Linux with the Linux parts, in a folder with a space in its name: 50 seconds.
+- Run of commit 388c66a, Apple-chip Mac: setup, start and 228 tests passed with the new method, in under 3 minutes.
+- Intel Mac, same commit: still slow, because the newest `cryptography` is not ready-made for Intel. Both setup scripts
+  now prefer ready-made versions (`--prefer-binary`).

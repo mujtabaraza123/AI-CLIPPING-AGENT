@@ -49,7 +49,7 @@ jobs:
         run: |
           . scripts/common-windows.ps1
           Update-Path
-          .venv\Scripts\python -m pip install -q -e ".[dev]"
+          .venv\Scripts\python -m pip install -q --prefer-binary -e ".[dev]"
           .venv\Scripts\python -m pytest -q -n auto --dist worksteal
 
   mac:
@@ -73,5 +73,5 @@ jobs:
       - name: Tests
         run: |
           . scripts/common-mac.sh; find_tools
-          .venv/bin/python -m pip install -q -e ".[dev]"
+          .venv/bin/python -m pip install -q --prefer-binary -e ".[dev]"
           .venv/bin/python -m pytest -q -n auto --dist worksteal

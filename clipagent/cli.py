@@ -254,6 +254,8 @@ def _dashboard_command(port: int) -> list[str]:
         str(port),
         "--server.maxUploadSize",
         "4000",
+        "--client.toolbarMode",
+        "minimal",  # no "Deploy" button: nothing here belongs on a public server
         "--browser.gatherUsageStats",
         "false",
     ]

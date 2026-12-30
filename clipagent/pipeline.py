@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +20,7 @@ from .errors import PermanentError
 from .jobs import JobQueue, Worker, enqueue
 from .publish import service
 from .render import render_clip
-from .transcribe import Transcript, transcribe
+from .transcribe import Transcript, Word, transcribe
 
 log = logging.getLogger("clipagent.pipeline")
 
@@ -79,7 +80,9 @@ class Pipeline:
                     sidecar = next(
                         (p for p in (video.with_suffix(".srt"), video.with_suffix(".vtt")) if p.exists()), None
                     )
-                    self._save_transcript(source_id, transcribe(wav, self.settings.transcribe, sidecar))
+                    progress = self.settings.work_dir / f"speech_{source_id}.json"
+                    self._save_transcript(source_id, transcribe(wav, self.settings.transcribe, sidecar, progress))
+                    progress.unlink(missing_ok=True)
                 wav.unlink(missing_ok=True)
             else:
                 levels = np.full(int(source["duration"] * 10) + 1, -80.0)
@@ -115,12 +118,13 @@ class Pipeline:
                 source["duration"],
                 self.settings.highlights,
             )
+            roman = self.settings.render.urdu_script == "roman"
             rows = []
             for candidate in found:
                 hashes = dedupe.frame_hashes(
                     Path(source["path"]), candidate.start, candidate.end - candidate.start
                 )
-                rows.append((candidate, hashes, metadata.describe(candidate, source["title"])))
+                rows.append((candidate, hashes, metadata.describe(candidate, source["title"], roman=roman)))
             with self.db.tx() as con:
                 existing = con.execute(
                     "SELECT id, source_id, start, end, text, frame_hashes FROM clips"
@@ -166,28 +170,34 @@ class Pipeline:
         )
 
     def render(self, clip_id: int) -> None:
-        clip = self.db.one("SELECT * FROM clips WHERE id=?", clip_id)
-        if clip is None or clip["status"] not in ("proposed", "failed"):
-            return
-        source = self._source(clip["source_id"])
-        result = render_clip(
-            Path(source["path"]),
-            clip["start"],
-            clip["end"],
-            self._words(source["id"]),
-            self.settings.clips_dir / f"clip_{clip_id:05}.mp4",
-            self.settings.render,
-            clip["title"] if clip["text"] else "",
-        )
-        self.db.run(
-            "UPDATE clips SET status='rendered', path=?, thumbnail=?, srt=?, layout=?, error=NULL WHERE id=?"
-            " AND status IN ('proposed','failed')",
-            str(result.path),
-            str(result.thumbnail),
-            str(result.srt) if result.srt else None,
-            result.layout,
-            clip_id,
-        )
+        while True:  # again if a person changes the title or captions meanwhile
+            clip = self.db.one("SELECT * FROM clips WHERE id=?", clip_id)
+            if clip is None or clip["status"] not in ("proposed", "failed"):
+                return
+            source = self._source(clip["source_id"])
+            edited = clip["captions"] is not None
+            words = service.clip_captions(self.db, clip)
+            result = render_clip(
+                Path(source["path"]),
+                clip["start"],
+                clip["end"],
+                [Word(w.start + clip["start"], w.end + clip["start"], w.text, w.prob) for w in words],
+                self.settings.clips_dir / f"clip_{clip_id:05}.mp4",
+                # Edited captions are used exactly as the person wrote them.
+                replace(self.settings.render, urdu_script="urdu") if edited else self.settings.render,
+                clip["title"] if clip["text"] else "",
+            )
+            if self.db.run(
+                "UPDATE clips SET status='rendered', path=?, thumbnail=?, srt=?, layout=?, error=NULL WHERE id=?"
+                " AND status IN ('proposed','failed') AND revision=?",
+                str(result.path),
+                str(result.thumbnail),
+                str(result.srt) if result.srt else None,
+                result.layout,
+                clip_id,
+                clip["revision"],
+            ):
+                return
 
     def publish(self, publication_id: int) -> None:
         service.publish_job(self.db, self.settings, publication_id)

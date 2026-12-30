@@ -12,7 +12,9 @@ discover_every_hours = 6.0
 [transcribe]
 backend = "auto"                   # auto, whisper or pocketsphinx
 whisper_model = "base"             # tiny, base, small, medium, large-v3, or a folder with a model
+urdu_model = "large-v3-turbo"      # used when Urdu is spoken (1.6 GB, once). "" uses whisper_model for Urdu too
 language = ""                      # empty: detect. With "en", PocketSphinx steps in while Whisper is missing
+hindi_as_urdu = true               # spoken Urdu is often mistaken for Hindi; true writes it in Urdu letters
 
 [highlights]
 clips_per_source = 5
@@ -31,6 +33,7 @@ crf = 20                           # lower: better quality, larger files
 preset = "veryfast"
 captions = true
 hook_title = true
+urdu_script = "urdu"               # "roman" writes Urdu captions and titles in English letters (approximate)
 font = "Arial"
 font_size = 84
 highlight_color = "#FFE600"

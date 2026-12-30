@@ -191,7 +191,7 @@ def test_dashboard_review_flow(db, home, settings, pipeline, file_auth, video):
     pipeline.worker().drain()
     app = dashboard()
     next(t for t in app.text_input if t.label == "Title" and t.value).set_value("Better title")
-    app = press(app, "Save texts")
+    app = press(app, "Save changes")
     assert db.one("SELECT * FROM clips")["title"] == "Better title"
     app = press(app, "Approve (dry run)")
     assert db.one("SELECT * FROM publications")["mode"] == "dry_run"
@@ -202,6 +202,65 @@ def test_dashboard_review_flow(db, home, settings, pipeline, file_auth, video):
     press(app, "Revoke")
     with pytest.raises(PermanentError):
         rights.check_source(db, 1)
+
+
+def test_dashboard_edits_captions(db, home, settings, pipeline, file_auth, talk):
+    ingest.add_file(db, settings, talk, file_auth)
+    pipeline.worker().drain()
+    app = dashboard()
+    box = next(t for t in app.text_area if t.label == "Captions in the video")
+    clip = db.one("SELECT * FROM clips WHERE status='rendered' ORDER BY id DESC")
+    before, video = Path(clip["srt"]).read_text(), Path(clip["path"]).read_bytes()
+    first = box.value.split()[0]
+    box.set_value(box.value.replace(first, "Zebra", 1))
+    app = press(app, "Save changes")
+    assert any("made again" in m.value for m in app.success)
+    row = db.one("SELECT * FROM clips WHERE id=?", clip["id"])
+    assert row["status"] == "proposed" and row["path"]
+    with pytest.raises(PermanentError):  # not while the video still shows the old words
+        service.approve(db, settings, clip["id"], "youtube")
+    pipeline.worker().drain()
+    after = Path(clip["srt"]).read_text()
+    assert "Zebra" in after and after.replace("Zebra", first, 1) == before  # same timing, one new word
+    assert Path(clip["path"]).read_bytes() != video
+    service.approve(db, settings, clip["id"], "youtube")
+    with pytest.raises(PermanentError, match="approved"):
+        service.edit_captions(db, settings, clip["id"], "other words")
+    assert not next(t for t in dashboard().text_area if t.label == "Captions in the video").value.startswith(first)
+
+
+def test_edit_during_rendering_is_not_lost(db, settings, pipeline, file_auth, talk, monkeypatch):
+    ingest.add_file(db, settings, talk, file_auth)
+    pipeline.worker().drain()
+    clip = db.one("SELECT * FROM clips WHERE status='rendered'")
+    titles, real = [], sys.modules["clipagent.pipeline"].render_clip
+
+    def slow(*args):
+        titles.append(args[6])
+        if len(titles) == 1:  # the person saves again while the first render runs
+            service.edit_clip(db, clip["id"], "Third title", "", "", title_in_video=True)
+        return real(*args)
+
+    monkeypatch.setattr("clipagent.pipeline.render_clip", slow)
+    assert service.edit_clip(db, clip["id"], "Second title", "", "", title_in_video=True)
+    assert not service.edit_clip(db, clip["id"], "Second title", "new text", "", title_in_video=True)
+    pipeline.worker().drain()
+    assert titles[:2] == ["Second title", "Third title"]
+    assert db.one("SELECT status FROM clips WHERE id=?", clip["id"])["status"] == "rendered"
+
+
+@pytest.mark.parametrize("mode,widget,text", [("dry_run", "warning", "DRY RUN"), ("live", "error", "LIVE MODE"), ("off", "info", "OFF")])
+def test_mode_is_always_visible(db, home, mode, widget, text):
+    (home / "config.toml").write_text(f"[publishing]\nmode = '{mode}'")
+    assert any(text in w.value for w in getattr(dashboard(), widget))
+
+
+def test_dashboard_explains_problems(db, home, settings, file_auth, video):
+    ingest.add_file(db, settings, video, file_auth)
+    db.run("UPDATE sources SET status='failed', error='ERROR: [youtube] Sign in to confirm you\u2019re not a bot'")
+    app = dashboard()
+    assert any("refusing automatic downloads" in e.value and "What to do" in e.value for e in app.error)
+    assert any("Sign in to confirm" in c.value for c in app.code)
 
 
 def test_dashboard_live_needs_confirmation(db, home, settings, pipeline, file_auth, video, monkeypatch):

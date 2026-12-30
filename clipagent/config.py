@@ -32,7 +32,9 @@ class IngestSettings:
 class TranscribeSettings:
     backend: str = "auto"
     whisper_model: str = "base"  # a model name, or a path to a downloaded model directory
+    urdu_model: str = "large-v3-turbo"  # used when Urdu is heard; empty: always whisper_model
     language: str = ""  # empty: detect
+    hindi_as_urdu: bool = True
 
 
 @dataclass
@@ -55,6 +57,7 @@ class RenderSettings:
     preset: str = "veryfast"
     captions: bool = True
     hook_title: bool = True
+    urdu_script: str = "urdu"
     font: str = "Arial"
     font_size: int = 84
     highlight_color: str = "#FFE600"
@@ -116,6 +119,7 @@ class Settings:
 
         choice("transcribe.backend", self.transcribe.backend, TRANSCRIBERS)
         choice("render.layout", self.render.layout, LAYOUTS)
+        choice("render.urdu_script", self.render.urdu_script, ("urdu", "roman"))
         choice("publishing.mode", self.publishing.mode, PUBLISH_MODES)
         choice("publishing.youtube_privacy", self.publishing.youtube_privacy, PRIVACY)
         h = self.highlights

@@ -42,6 +42,7 @@ select = ["E", "F", "I", "B", "UP"]
 "clipagent/lexicon.py" = ["E501"]
 "clipagent/urdu.py" = ["E501"]
 "clipagent/metadata.py" = ["E501"]
+"clipagent/explain.py" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

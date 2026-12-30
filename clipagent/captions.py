@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import difflib
 import re
 from collections.abc import Iterable
 
+from . import urdu
 from .config import RenderSettings
 from .transcribe import Word
 
@@ -23,6 +25,43 @@ def clip_words(words: Iterable[Word], start: float, end: float) -> list[Word]:
         for w in words
         if (w.start + w.end) / 2 > start and (w.start + w.end) / 2 < end
     ]
+
+
+def editable(words: list[Word]) -> str:
+    """The caption text as a person edits it: one caption per line."""
+    return "\n".join(" ".join(w.text for w in group) for group in group_words(words))
+
+
+def retime(words: list[Word], text: str) -> list[Word]:
+    """Give corrected text the timing of the original words. Unchanged words keep their exact times."""
+    new = text.split()
+    old = [w.text for w in words]
+    result: list[Word] = []
+    for change, a, b, c, d in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if change == "equal":
+            result += words[a:b]
+        elif d > c:
+            if b > a:
+                start, end = words[a].start, words[b - 1].end
+            else:  # added words share the gap, or borrow time from the neighbours
+                start = result[-1].end if result else 0.0
+                end = words[a].start if a < len(words) else start + 0.4 * (d - c)
+                if end - start < 0.15 * (d - c) and result:
+                    last = result.pop()
+                    c -= 1
+                    new[c] = last.text
+                    start = last.start
+                end = max(end, start + 0.05 * (d - c))
+            each = (end - start) / (d - c)
+            result += [
+                Word(round(start + i * each, 3), round(start + (i + 1) * each, 3), new[c + i])
+                for i in range(d - c)
+            ]
+    return result
+
+
+def in_latin_letters(words: list[Word]) -> list[Word]:
+    return [Word(w.start, w.end, urdu.romanize_word(w.text), w.prob) for w in words]
 
 
 def group_words(words: list[Word]) -> list[list[Word]]:

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .logs import redact
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS authorizations (
@@ -94,6 +94,17 @@ class Database:
         try:
             con.execute("PRAGMA journal_mode=WAL")
             con.executescript(SCHEMA)
+            present = [row["name"] for row in con.execute("PRAGMA table_info(clips)")]
+            for name, kind in (
+                ("captions", "TEXT"),  # words corrected by a person
+                ("revision", "INTEGER NOT NULL DEFAULT 0"),  # grows when the video must be made again
+            ):
+                if name not in present:
+                    try:
+                        con.execute(f"ALTER TABLE clips ADD COLUMN {name} {kind}")
+                    except sqlite3.OperationalError as exc:  # another process was faster
+                        if "duplicate column" not in str(exc):
+                            raise
             con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         finally:
             con.close()

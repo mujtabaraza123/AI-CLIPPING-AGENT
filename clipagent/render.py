@@ -108,6 +108,8 @@ def render_clip(
         raise ClipAgentError("The clip lies outside the video")
     layout, center = choose_layout(source, start, duration, info, settings)
     spoken = captions.clip_words(words, start, start + duration)
+    if settings.urdu_script == "roman":
+        spoken = captions.in_latin_letters(spoken)
     burn = bool((settings.captions and spoken) or (settings.hook_title and title))
     target.parent.mkdir(parents=True, exist_ok=True)
     # ffmpeg runs in this folder, so filter arguments never contain a user's path. Its name is fixed, so what a

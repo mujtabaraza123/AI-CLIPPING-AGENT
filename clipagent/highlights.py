@@ -218,6 +218,8 @@ def _candidates(sentences: list[Sentence], audio: _Audio, settings: HighlightSet
             )
             if not first.opens or not last.closes:
                 score *= 0.6  # half a sentence at either side: only when there is nothing better
+            if j > i and not (emotions[j] or topics[j] or hooks[j][0] >= 0.3):
+                score -= 0.05  # ends on a sentence that adds nothing: stopping earlier is better
             score -= 0.5 * max(0.0, silence / length - 0.1)
             score -= min(0.15, filler / count)
             reasons = list(reasons)

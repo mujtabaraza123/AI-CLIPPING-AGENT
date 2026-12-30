@@ -182,3 +182,14 @@ def test_face_position_rules(monkeypatch, positions, expected):
     monkeypatch.setattr(media, "sample_frames", lambda *a, **k: np.zeros((16, 360, 640), np.uint8))
     face = render.find_face("x", 0, 10, media.MediaInfo(10, 1280, 720, True))
     assert face == (pytest.approx(expected, abs=0.01) if expected else None)
+
+
+def test_corrected_captions_keep_their_timing():
+    old = [Word(i, i + 0.8, t) for i, t in enumerate("we red the buk today".split())]
+    fix = captions.retime(old, "we read the book today")
+    assert [w.text for w in fix] == "we read the book today".split() and [w.start for w in fix] == [0, 1, 2, 3, 4]
+    assert captions.retime(old, "we red today") == [old[0], old[1], old[4]]
+    assert captions.retime(old, "") == [] and captions.retime([], "new") != []
+    longer = captions.retime(old, "Well we red the very long and heavy buk today now")
+    assert [w.text for w in longer] == "Well we red the very long and heavy buk today now".split()
+    assert all(a.start <= b.start and a.end > a.start for a, b in zip(longer, longer[1:], strict=False))

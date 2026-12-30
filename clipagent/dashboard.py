@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import tempfile
 import time
 from datetime import datetime
@@ -10,10 +11,11 @@ from pathlib import Path
 
 import streamlit as st
 
-from clipagent import ingest, rights
+from clipagent import captions, ingest, rights
 from clipagent.config import load_settings
 from clipagent.db import Database
 from clipagent.errors import ClipAgentError
+from clipagent.explain import explain
 from clipagent.jobs import JobQueue
 from clipagent.logs import setup_logging
 from clipagent.publish import service
@@ -35,7 +37,19 @@ settings.ensure_dirs()
 _logging(str(settings.logs_dir))
 db = Database(settings.db_path)
 MODE = settings.publishing.mode
+PAGE_SIZE = 8
 NAMES = {"youtube": "YouTube", "instagram": "Instagram"}
+
+
+STATES = {
+    "approved": "approved, waiting to be posted",
+    "uploading": "being posted now",
+    "dry_run_ok": "rehearsal finished, nothing was posted",
+    "published": "published",
+    "failed": "failed",
+    "needs_review": "needs your decision (see Publishing)",
+    "cancelled": "cancelled",
+}
 
 
 def act(function, *args, success: str, **kwargs) -> None:
@@ -43,11 +57,37 @@ def act(function, *args, success: str, **kwargs) -> None:
     try:
         function(*args, **kwargs)
     except ClipAgentError as exc:
-        st.session_state["flash"] = ("error", str(exc))
+        st.session_state["flash"] = ("error", problem(str(exc)))
+    except Exception as exc:  # never show a person a stack trace
+        logging.getLogger("clipagent.dashboard").exception("Action failed")
+        st.session_state["flash"] = ("error", problem(f"{type(exc).__name__}: {exc}"))
     else:
         st.session_state["flash"] = ("success", success)
         st.session_state["form_round"] = st.session_state.get("form_round", 0) + 1  # empties the forms
     st.rerun()
+
+
+def problem(message: str | None) -> str:
+    what, todo = explain(message)
+    return f"{what} **What to do:** {todo}" if todo else what
+
+
+def show_problem(message: str | None) -> None:
+    """Plain words first; the technical text for whoever helps."""
+    st.error(problem(message))
+    if message and explain(message)[0] != message.strip():
+        with st.expander("Technical details"):
+            st.code(message, language=None, wrap_lines=True)
+
+
+def banner() -> None:
+    """Visible on every page: is anything really posted?"""
+    if MODE == "live":
+        st.error("**LIVE MODE.** Clips you approve are really posted on your accounts.", icon="🔴")
+    elif MODE == "off":
+        st.info("**PUBLISHING IS OFF.** You can only make and review clips.", icon="⚪")
+    else:
+        st.warning("**DRY RUN.** Nothing is posted. Approving a clip only rehearses the post.", icon="🧪")
 
 
 def when(timestamp: float | None) -> str:
@@ -66,13 +106,7 @@ def sidebar() -> None:
     if alive:
         st.sidebar.success("Worker is running")
     else:
-        st.sidebar.warning("Worker is stopped. Run `clipagent start` to process videos.")
-    text = {
-        "off": "Publishing is off.",
-        "dry_run": "Dry run: approvals are rehearsed, nothing is posted.",
-        "live": "LIVE: approved clips are really posted.",
-    }[MODE]
-    (st.sidebar.error if MODE == "live" else st.sidebar.info)(text)
+        st.sidebar.warning("Worker is stopped, so videos are not processed. Start the program with its start script.")
     for platform in service.PLATFORMS:
         missing = service.make_publisher(platform, settings).missing()
         st.sidebar.caption(f"{NAMES[platform]}: {'not connected' if missing else 'connected'}")
@@ -109,6 +143,10 @@ def overview() -> None:
         "SELECT s.id, s.title, s.kind, s.status, t.backend AS transcript, s.error, s.created_at AS added"
         " FROM sources s LEFT JOIN transcripts t ON t.source_id=s.id ORDER BY s.id DESC LIMIT 50"
     )
+    for row in rows[:5]:
+        if row["status"] == "failed":
+            st.write(f"**{row['title'] or 'Video ' + str(row['id'])}** could not be processed.")
+            show_problem(row["error"])
     if rows:
         table(rows, ("added",))
     else:
@@ -203,7 +241,9 @@ def add_videos() -> None:
 def _approval(clip) -> None:
     posts = {p["platform"]: p for p in db.all("SELECT * FROM publications WHERE clip_id=?", clip["id"])}
     for post in posts.values():
-        st.caption(f"{NAMES[post['platform']]}: {post['status'].replace('_', ' ')}")
+        st.caption(f"{NAMES[post['platform']]}: {STATES.get(post['status'], post['status'])}")
+        if post["status"] == "failed":
+            show_problem(post["error"])
     platforms = [
         p
         for p in service.PLATFORMS
@@ -247,54 +287,116 @@ def _approval(clip) -> None:
         )
 
 
+def _texts(clip, locked: bool) -> None:
+    key = f"{clip['id']}_{clip['revision']}"
+    words = service.clip_captions(db, clip)
+    if settings.render.urdu_script == "roman" and clip["captions"] is None:
+        words = captions.in_latin_letters(words)
+    shown = captions.editable(words)
+    with st.form(f"edit{key}", border=False):
+        title = st.text_input("Title", clip["title"], max_chars=100, disabled=locked)
+        description = st.text_area("Description", clip["description"], height=110, disabled=locked)
+        hashtags = st.text_input("Hashtags", clip["hashtags"], disabled=locked)
+        text = shown
+        if clip["text"]:
+            text = st.text_area(
+                "Captions in the video",
+                shown,
+                height=140,
+                disabled=locked,
+                help="Correct wrong words here. The timing is kept. Empty the box for a video without captions.",
+            )
+        if st.form_submit_button("Save changes", disabled=locked):
+
+            def save() -> None:
+                service.edit_clip(
+                    db, clip["id"], title, description, hashtags, title_in_video=settings.render.hook_title
+                )
+                if text.split() != shown.split():
+                    service.edit_captions(db, settings, clip["id"], text)
+
+            act(save, success="Saved. If you changed the title or captions, the video is being made again.")
+    if locked:
+        st.caption("Approved clips are locked. Cancel the approval under Publishing to edit.")
+
+
+def _clip_card(clip) -> None:
+    with st.container(border=True):
+        picture, texts, decision = st.columns([1.1, 2, 1.4], gap="medium")
+        path = Path(clip["path"]) if clip["path"] else None
+        with picture:
+            if clip["status"] == "proposed":
+                st.info("The video is being made. Press Refresh in a moment.")
+            elif path and path.exists():
+                st.video(str(path))
+                st.caption(f"File: {path.name}")
+            else:
+                st.caption("No video file")
+        locked = bool(
+            db.one(
+                "SELECT 1 FROM publications WHERE clip_id=? AND status IN"
+                " ('approved','uploading','published','needs_review')",
+                clip["id"],
+            )
+        )
+        with texts:
+            _texts(clip, locked)
+        with decision:
+            st.write(
+                f"**Clip {clip['id']}** · {clip['category']} · score {clip['score']:.2f}"
+                f" · {clip['end'] - clip['start']:.0f}s"
+            )
+            st.caption(f"{clip['source_title']} at {int(clip['start'] // 60)}:{int(clip['start'] % 60):02}")
+            reasons = json.loads(clip["reasons"])
+            if reasons:
+                st.caption("Picked for: " + ", ".join(reasons))
+            if clip["backend"] == "pocketsphinx":
+                st.warning("Captions come from the basic offline recogniser. Check them for mistakes.")
+            elif clip["language"] == "ur" and not clip["captions"]:
+                st.warning("Urdu captions are made by a computer. Read them before you approve.")
+            if clip["error"]:
+                show_problem(clip["error"])
+            if clip["duplicate_of"]:
+                st.caption(f"Repeats clip {clip['duplicate_of']}")
+            if clip["status"] == "rendered":
+                _approval(clip)
+            if clip["status"] in ("rendered", "failed") and st.button("Reject", key=f"reject{clip['id']}"):
+                act(service.reject, db, clip["id"], success=f"Clip {clip['id']} rejected.")
+
+
 def review() -> None:
-    status = st.segmented_control(
-        "Show",
-        ["rendered", "failed", "duplicate", "rejected"],
-        default="rendered",
-        format_func=lambda s: "ready" if s == "rendered" else s,
+    labels = {
+        "rendered": "Ready",
+        "proposed": "Being made",
+        "failed": "Failed",
+        "duplicate": "Duplicates",
+        "rejected": "Rejected",
+    }
+    counts = {r["status"]: r["n"] for r in db.all("SELECT status, COUNT(*) AS n FROM clips GROUP BY status")}
+    status = (
+        st.segmented_control(
+            "Show",
+            list(labels),
+            default="rendered",
+            format_func=lambda s: f"{labels[s]} ({counts.get(s, 0)})",
+            key="review_status",
+        )
+        or "rendered"
     )
+    pages = max(1, -(-counts.get(status, 0) // PAGE_SIZE))
+    page = st.number_input(f"Page (of {pages})", 1, pages, key=f"page_{status}") if pages > 1 else 1
     clips = db.all(
-        "SELECT c.*, s.title AS source_title, t.backend FROM clips c JOIN sources s ON s.id=c.source_id"
-        " LEFT JOIN transcripts t ON t.source_id=s.id WHERE c.status=? ORDER BY c.id DESC LIMIT 30",
-        status or "rendered",
+        "SELECT c.*, s.title AS source_title, t.backend, t.language FROM clips c"
+        " JOIN sources s ON s.id=c.source_id LEFT JOIN transcripts t ON t.source_id=s.id"
+        " WHERE c.status=? ORDER BY c.id DESC LIMIT ? OFFSET ?",
+        status,
+        PAGE_SIZE,
+        (page - 1) * PAGE_SIZE,
     )
     if not clips:
         st.info("No clips here.")
     for clip in clips:
-        with st.container(border=True):
-            picture, texts, decision = st.columns([1.1, 2, 1.4], gap="medium")
-            with picture:
-                if clip["path"] and Path(clip["path"]).exists():
-                    st.video(clip["path"])
-                    st.caption(clip["path"])
-                else:
-                    st.caption("No video file")
-            with texts, st.form(f"edit{clip['id']}", border=False):
-                title = st.text_input("Title", clip["title"], max_chars=100)
-                description = st.text_area("Description", clip["description"], height=140)
-                hashtags = st.text_input("Hashtags", clip["hashtags"])
-                if st.form_submit_button("Save texts"):
-                    act(service.edit_clip, db, clip["id"], title, description, hashtags, success="Texts saved.")
-            with decision:
-                st.write(
-                    f"**Clip {clip['id']}** · {clip['category']} · score {clip['score']:.2f}"
-                    f" · {clip['end'] - clip['start']:.0f}s"
-                )
-                st.caption(f"{clip['source_title']} at {int(clip['start'] // 60)}:{int(clip['start'] % 60):02}")
-                reasons = json.loads(clip["reasons"])
-                if reasons:
-                    st.caption("Picked for: " + ", ".join(reasons))
-                if clip["backend"] == "pocketsphinx":
-                    st.warning("Captions come from the basic offline recogniser. Check them for mistakes.")
-                if clip["error"]:
-                    st.error(clip["error"])
-                if clip["duplicate_of"]:
-                    st.caption(f"Repeats clip {clip['duplicate_of']}")
-                if clip["status"] == "rendered":
-                    _approval(clip)
-                    if st.button("Reject", key=f"reject{clip['id']}"):
-                        act(service.reject, db, clip["id"], success=f"Clip {clip['id']} rejected.")
+        _clip_card(clip)
 
 
 def publishing() -> None:
@@ -331,10 +433,22 @@ def publishing() -> None:
     )
 
 
+JOBS = {
+    "ingest": "Fetching video",
+    "transcribe": "Listening to video",
+    "analyze": "Finding moments in video",
+    "render": "Making clip",
+    "publish": "Posting",
+    "discover": "Checking channel",
+}
+
+
 def jobs() -> None:
     for job in db.all("SELECT * FROM jobs WHERE status='failed' ORDER BY id DESC LIMIT 20"):
         line, button = st.columns([3, 1])
-        line.write(f"**{job['kind']} {job['target_id']}** failed: {job['error']}")
+        with line:
+            st.write(f"**{JOBS.get(job['kind'], job['kind'])} {job['target_id']}** failed.")
+            show_problem(job["error"])
         if job["kind"] != "publish" and button.button("Retry", key=f"retry{job['id']}"):
             act(JobQueue(db).retry, job["id"], success="Job queued again.")
     st.subheader("Queue")
@@ -357,6 +471,7 @@ def jobs() -> None:
 
 
 sidebar()
+banner()
 # The container is always there: if it came and went, the tabs below would be rebuilt and jump to the first.
 notice = st.container()
 if "flash" in st.session_state:

@@ -107,7 +107,7 @@ def describe(candidate: Candidate, source_title: str, *, roman: bool = False) ->
 
     title = clean(candidate.title)
     if not title:
-        hook = clean(candidate.hook).strip(" ,.;:-")
+        hook = clean(candidate.hook).strip(" ,.;:-\u06d4\u060c")
         title = hook if len(hook.split()) >= 3 else clean(candidate.text)
         title = _FILLER_START.sub("", title)
     title = shorten(written(title) or clean(source_title) or "Highlight", TITLE_LIMIT)

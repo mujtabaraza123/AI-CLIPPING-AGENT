@@ -17,12 +17,13 @@ import time
 from pathlib import Path
 from sqlite3 import Row
 
-from .. import rights
+from .. import captions, rights
 from ..config import Settings
 from ..db import Database
 from ..errors import DuplicateError, PermanentError, RetryLater
 from ..jobs import enqueue
 from ..metadata import clean, shorten
+from ..transcribe import Transcript, Word
 from .base import NeedsReview, Post, Publisher
 from .instagram import InstagramPublisher
 from .youtube import YouTubePublisher
@@ -190,23 +191,74 @@ def reject(db: Database, clip_id: int) -> None:
         )
 
 
-def edit_clip(db: Database, clip_id: int, title: str, description: str, hashtags: str) -> None:
-    """Change the texts of a clip. What was approved is what gets posted, so approved clips are locked."""
+def edit_clip(
+    db: Database, clip_id: int, title: str, description: str, hashtags: str, *, title_in_video: bool = False
+) -> bool:
+    """Change the texts of a clip. What was approved is what gets posted, so approved clips are locked.
+
+    With `title_in_video`, a new title also means a new video. Returns whether one is being made."""
     title = shorten(clean(title), 100)
     if not title:
         raise PermanentError("The title cannot be empty")
     description = "\n".join(clean(line) for line in description.splitlines()).strip()
     tags = " ".join(dict.fromkeys("#" + t.strip("#,") for t in hashtags.split() if t.strip("#,")))
     with db.tx() as con:
-        if con.execute(
-            "SELECT 1 FROM publications WHERE clip_id=? AND status IN ('approved','uploading',"
-            "'published','needs_review')",
-            (clip_id,),
-        ).fetchone():
-            raise PermanentError("This clip is approved or published. Cancel the approval to edit it.")
+        _unlocked(con, clip_id)
+        old = con.execute("SELECT title, text, status FROM clips WHERE id=?", (clip_id,)).fetchone()
         con.execute(
             "UPDATE clips SET title=?, description=?, hashtags=? WHERE id=?", (title, description, tags, clip_id)
         )
+        if title_in_video and old and old["title"] != title and old["text"]:
+            _render_again(con, clip_id)
+            return True
+    return False
+
+
+def _unlocked(con, clip_id: int) -> None:
+    if con.execute(
+        "SELECT 1 FROM publications WHERE clip_id=? AND status IN ('approved','uploading',"
+        "'published','needs_review')",
+        (clip_id,),
+    ).fetchone():
+        raise PermanentError("This clip is approved or published. Cancel the approval to edit it.")
+
+
+def _render_again(con, clip_id: int) -> None:
+    con.execute(
+        "UPDATE clips SET status='proposed', error=NULL WHERE id=? AND status IN ('rendered','failed','proposed')",
+        (clip_id,),
+    )
+    # A render that is running right now read the old texts, so its result must not be the last word.
+    con.execute("UPDATE clips SET revision=revision+1 WHERE id=?", (clip_id,))
+    enqueue(con, "render", clip_id)
+
+
+def clip_captions(db: Database, clip) -> list[Word]:
+    """The words shown in a clip, relative to its start: corrected ones if a person edited them."""
+    if clip["captions"]:
+        return [Word(*w) for w in json.loads(clip["captions"])]
+    row = db.one("SELECT * FROM transcripts WHERE source_id=?", clip["source_id"])
+    if row is None:
+        return []
+    words = Transcript.loads(row["backend"], row["language"], row["words"]).words
+    return captions.clip_words(words, clip["start"], clip["end"])
+
+
+def edit_captions(db: Database, settings: Settings, clip_id: int, text: str) -> bool:
+    """Correct the captions and make the video again. Returns whether anything changed."""
+    clip = _clip(db, clip_id)
+    old = clip_captions(db, clip)
+    if settings.render.urdu_script == "roman":
+        old = captions.in_latin_letters(old)
+    new = captions.retime(old, clean(text))
+    if [w.text for w in new] == [w.text for w in old]:
+        return False
+    with db.tx() as con:
+        _unlocked(con, clip_id)
+        # An empty list means: no captions. NULL means: not edited.
+        con.execute("UPDATE clips SET captions=? WHERE id=?", (Transcript("", "", new).dumps(), clip_id))
+        _render_again(con, clip_id)
+    return True
 
 
 def _reserve_slot(db: Database, settings: Settings, publication: Row) -> None:

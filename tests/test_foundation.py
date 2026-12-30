@@ -1,4 +1,5 @@
 import logging
+import sqlite3
 import threading
 import time
 
@@ -7,6 +8,7 @@ import pytest
 from clipagent.config import load_settings
 from clipagent.db import Database
 from clipagent.errors import PermanentError, RetryLater
+from clipagent.explain import explain
 from clipagent.jobs import JobQueue, Worker, enqueue
 from clipagent.logs import redact, setup_logging
 
@@ -177,3 +179,32 @@ def test_concurrent_workers_never_share_a_job(db):
 def test_future_job_waits(db):
     add(db, run_after=time.time() + 100)
     assert Worker(JobQueue(db), {}).drain() == 0
+
+
+def test_database_of_the_first_version_is_upgraded(tmp_path):
+    from clipagent.db import SCHEMA
+
+    con = sqlite3.connect(tmp_path / "old.db")
+    con.executescript(SCHEMA + "PRAGMA user_version=1;")
+    con.execute("INSERT INTO authorizations (kind, holder, evidence, created_at) VALUES ('own_file','a','b',0)")
+    con.commit()
+    con.close()
+    for _ in range(2):
+        db = Database(tmp_path / "old.db")
+    assert {"captions", "revision"} <= {r["name"] for r in db.all("PRAGMA table_info(clips)")}
+    assert db.one("SELECT holder FROM authorizations")["holder"] == "a"
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("[Errno 28] No space left on device", "disk"),
+    ("HTTPSConnectionPool: Connection refused", "internet"),
+    ("ffmpeg failed (1): Invalid data found when processing input", "not a video"),
+    ("The worker stopped unexpectedly on every attempt", "closed or crashed"),
+])
+def test_plain_explanations(message, expected):
+    what, todo = explain(message)
+    assert expected in what and todo
+
+
+def test_unknown_problems_are_shown_as_they_are():
+    assert explain("Something odd") == ("Something odd", "") and explain(None)[0]

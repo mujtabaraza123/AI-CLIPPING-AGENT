@@ -143,3 +143,13 @@ and the time limit are the same, and a new test covers the repeated text.
 - Review shows counts per state and eight clips per page, so many clips do not fill the memory.
 - Checked in a real browser (Chromium) with clips made from real speech.
 - Commit 2b3eb0c was pushed before its full test run, by mistake. The run was made right after it and passed.
+
+## Task 6: Setup for a non-programmer
+
+- `setup-windows.bat` + `start-windows.bat`, `setup-mac.command` + `start-mac.command`. Safe to run again.
+- They use Python 3.13 exactly, because every component has a ready-made package for it. They also check that FFmpeg
+  can write captions; if not, the Mac script installs the full FFmpeg.
+- `clipagent doctor` makes a real test video with a caption, checks every part, disk space, models and connections,
+  and says what to do in plain words. `clipagent models` downloads the speech models in advance.
+- `clipagent start` opens the browser by itself, and says so if the program is already running.
+- Streamlit's first start waits for an e-mail address in the terminal. Avoided.

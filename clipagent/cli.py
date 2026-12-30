@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
 import signal
+import socket
 import subprocess
 import sys
+import threading
+import time
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, ingest, media, rights
+from . import __version__, ingest, rights
 from .config import Settings, load_settings
 from .db import Database
+from .doctor import cmd_doctor, cmd_models
 from .errors import ClipAgentError, PermanentError
+from .explain import explain
 from .jobs import JobQueue
 from .logs import setup_logging
 from .pipeline import Pipeline
@@ -32,52 +37,6 @@ def _table(rows, columns: list[str]) -> None:
     widths = [max(len(c), *(len(r[i]) for r in cells)) for i, c in enumerate(columns)]
     for line in [columns, ["-" * w for w in widths], *cells]:
         print("  ".join(value.ljust(width) for value, width in zip(line, widths, strict=True)).rstrip())
-
-
-def cmd_doctor(args, db: Database, settings: Settings) -> int:
-    """Check that everything needed is installed."""
-    problems = 0
-
-    def report(name: str, problem: str | None, required: bool = True) -> None:
-        nonlocal problems
-        problems += bool(problem and required)
-        print(
-            f"[{'ok' if not problem else 'MISSING' if required else 'optional'}] {name}"
-            + (f": {problem}" if problem else "")
-        )
-
-    try:
-        media.require_ffmpeg()
-        filters = media.run(["ffmpeg", "-hide_banner", "-filters"]).stdout.decode(errors="replace")
-        encoders = media.run(["ffmpeg", "-hide_banner", "-encoders"]).stdout.decode(errors="replace")
-        lacking = [
-            n
-            for n, where in ((" ass ", filters), (" loudnorm ", filters), ("libx264", encoders))
-            if n not in where
-        ]
-        report("FFmpeg", f"built without {', '.join(n.strip() for n in lacking)}" if lacking else None)
-    except ClipAgentError as exc:
-        report("FFmpeg", str(exc))
-    for module, name, required in (
-        ("yt_dlp", "yt-dlp", True),
-        ("faster_whisper", "faster-whisper", False),
-        ("pocketsphinx", "PocketSphinx", False),
-        ("streamlit", "Streamlit", True),
-    ):
-        try:
-            __import__(module)
-            report(name, None)
-        except ImportError as exc:
-            report(name, str(exc), required)
-    report(
-        "Deno (yt-dlp needs it for some YouTube videos)",
-        None if shutil.which("deno") else "install it for free from https://deno.com",
-        False,
-    )
-    for platform in service.PLATFORMS:
-        report(f"{platform} connection", service.make_publisher(platform, settings).missing(), False)
-    print(f"Data folder: {settings.home}\nPublishing mode: {settings.publishing.mode}")
-    return 1 if problems else 0
 
 
 def cmd_authorize(args, db: Database, settings: Settings) -> int:
@@ -252,6 +211,8 @@ def _dashboard_command(port: int) -> list[str]:
         "127.0.0.1",
         "--server.port",
         str(port),
+        "--server.headless",  # otherwise its first start waits for an e-mail address in the terminal
+        "true",
         "--server.maxUploadSize",
         "4000",
         "--client.toolbarMode",
@@ -268,12 +229,46 @@ def _child_environment(args) -> dict[str, str]:
     return env
 
 
+def _port_open(port: int) -> bool:
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _open_browser(args) -> None:
+    """Show the dashboard as soon as it answers."""
+
+    def wait() -> None:
+        for _ in range(120):
+            if _port_open(args.port):
+                webbrowser.open(f"http://localhost:{args.port}")
+                return
+            time.sleep(0.5)
+
+    if not args.no_browser:
+        threading.Thread(target=wait, daemon=True).start()
+
+
+def _already_running(args) -> bool:
+    if not _port_open(args.port):
+        return False
+    print(f"The clip agent seems to be running already: http://localhost:{args.port}")
+    print("If that page shows something else, start with another number: clipagent start --port 8600")
+    return True
+
+
 def cmd_dashboard(args, db: Database, settings: Settings) -> int:
+    if _already_running(args):
+        return 1
+    _open_browser(args)
     return subprocess.call(_dashboard_command(args.port), env=_child_environment(args))
 
 
 def cmd_start(args, db: Database, settings: Settings) -> int:
+    if _already_running(args):
+        return 1
     dashboard = subprocess.Popen(_dashboard_command(args.port), env=_child_environment(args))
+    _open_browser(args)
     print(f"Dashboard: http://localhost:{args.port}  (Ctrl+C stops everything)")
     try:
         return cmd_worker(args, db, settings)
@@ -297,7 +292,9 @@ def build_parser() -> argparse.ArgumentParser:
         sub.set_defaults(function=function)
         return sub
 
-    add("doctor", cmd_doctor, "check the installation")
+    add("doctor", cmd_doctor, "check everything and explain problems in simple words")
+    p = add("models", cmd_models, "download the free speech recognition model now instead of at first use")
+    p.add_argument("--urdu", action="store_true", help="also download the larger model for Urdu (1.6 GB)")
     p = add("authorize", cmd_authorize, "record the right to reuse a channel, a video or your own files")
     p.add_argument("kind", choices=list(rights.KINDS))
     p.add_argument("--holder", required=True, help="who owns the material")
@@ -341,6 +338,7 @@ def build_parser() -> argparse.ArgumentParser:
     ):
         p = add(name, function, text)
         p.add_argument("--port", type=int, default=8501)
+        p.add_argument("--no-browser", action="store_true", help="do not open the browser")
     return parser
 
 
@@ -352,7 +350,8 @@ def main(argv: list[str] | None = None) -> int:
         setup_logging(settings.logs_dir, args.verbose)
         return args.function(args, Database(settings.db_path), settings)
     except ClipAgentError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        what, todo = explain(str(exc))
+        print(f"Error: {what}" + (f"\nWhat to do: {todo}" if todo else ""), file=sys.stderr)
         return 2
 
 

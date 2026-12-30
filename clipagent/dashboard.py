@@ -330,7 +330,7 @@ def _texts(clip, locked: bool) -> None:
                     service.edit_captions(db, settings, clip["id"], text)
 
             act(save, success="Saved. If you changed the title or captions, the video is being made again.")
-    if locked:
+    if locked and clip["status"] not in ("rejected", "duplicate"):
         st.caption("Approved clips are locked. Cancel the approval under Publishing to edit.")
 
 
@@ -354,7 +354,7 @@ def _clip_card(clip) -> None:
             )
         )
         with texts:
-            _texts(clip, locked)
+            _texts(clip, locked or clip["status"] in ("rejected", "duplicate"))
         with decision:
             st.write(
                 f"**Clip {clip['id']}** · {clip['category']} · score {clip['score']:.2f}"

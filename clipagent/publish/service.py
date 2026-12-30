@@ -215,6 +215,8 @@ def edit_clip(
 
 
 def _unlocked(con, clip_id: int) -> None:
+    if con.execute("SELECT 1 FROM clips WHERE id=? AND status IN ('rejected','duplicate')", (clip_id,)).fetchone():
+        raise PermanentError("This clip was set aside, so it cannot be edited.")
     if con.execute(
         "SELECT 1 FROM publications WHERE clip_id=? AND status IN ('approved','uploading',"
         "'published','needs_review')",

@@ -318,6 +318,8 @@ def test_cleanup_keeps_what_is_needed(db, home, settings, pipeline, file_auth, t
     assert len(clips) == 2 and cleanup.removable(db, settings) == []
     service.reject(db, clips[0]["id"])
     assert {p for _, p in cleanup.removable(db, settings)} == {Path(clips[0][k]) for k in ("path", "thumbnail", "srt")}
+    with pytest.raises(PermanentError, match="set aside"):
+        service.edit_clip(db, clips[0]["id"], "New", "", "", title_in_video=True)
     assert cli.main(["cleanup"]) == 0 and Path(clips[0]["path"]).exists()  # only a list
     service.approve(db, settings, clips[1]["id"], "youtube")
     assert cli.main(["cleanup", "--yes"]) == 0

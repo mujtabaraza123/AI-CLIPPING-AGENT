@@ -276,3 +276,5 @@ Full test suite with the real Whisper model included: 229 passed, none skipped.
   use the Mac's own voice.
 - The Windows start check failed once although the dashboard ran. `localhost` costs Windows about 2 seconds per try,
   the check's time limit. The check and the program now use 127.0.0.1.
+- With the Mac's voice, two tests failed because they assumed the other voice: the number of clips, and that a longer
+  word leaves the caption lines unchanged. Corrected in the tests, with the same strictness; the program was right.

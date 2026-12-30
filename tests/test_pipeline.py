@@ -212,7 +212,8 @@ def test_dashboard_edits_captions(db, home, settings, pipeline, file_auth, talk)
     clip = db.one("SELECT * FROM clips WHERE status='rendered' ORDER BY id DESC")
     before, video = Path(clip["srt"]).read_text(), Path(clip["path"]).read_bytes()
     first = box.value.split()[0]
-    box.set_value(box.value.replace(first, "Zebra", 1))
+    new = "Z" * len(first)  # as long as the old word, so the lines break at the same places
+    box.set_value(box.value.replace(first, new, 1))
     app = press(app, "Save changes")
     assert any("made again" in m.value for m in app.success)
     row = db.one("SELECT * FROM clips WHERE id=?", clip["id"])
@@ -221,7 +222,7 @@ def test_dashboard_edits_captions(db, home, settings, pipeline, file_auth, talk)
         service.approve(db, settings, clip["id"], "youtube")
     pipeline.worker().drain()
     after = Path(clip["srt"]).read_text()
-    assert "Zebra" in after and after.replace("Zebra", first, 1) == before  # same timing, one new word
+    assert new in after and after.replace(new, first, 1) == before  # same timing, one new word
     assert Path(clip["path"]).read_bytes() != video
     service.approve(db, settings, clip["id"], "youtube")
     with pytest.raises(PermanentError, match="approved"):
@@ -303,6 +304,7 @@ def test_dashboard_adds_authorization_and_video(db, home):
 
 
 def test_cleanup_keeps_what_is_needed(db, home, settings, pipeline, file_auth, talk, capsys):
+    settings.highlights.clips_per_source = 1
     ingest.add_file(db, settings, talk, file_auth)
     pipeline.worker().drain()
     with db.tx() as con:  # a second clip of the same video

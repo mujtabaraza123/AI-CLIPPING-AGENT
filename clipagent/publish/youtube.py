@@ -9,13 +9,31 @@ import requests
 
 from ..config import Settings
 from ..errors import ClipAgentError, PermanentError, RetryLater
-from .base import NeedsReview, Post, Published, Publisher, SaveState, State, write_secret
+from .base import ConnectionExpired, NeedsReview, Post, Published, Publisher, SaveState, State, write_secret
 
 log = logging.getLogger("clipagent.publish.youtube")
 
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]  # upload only: cannot read or delete anything
 CHUNK = 8 * 1024 * 1024  # must be a multiple of 256 KiB
+_RECONNECT = "YouTube no longer accepts the saved connection. Run: clipagent connect youtube"
+# Reasons from https://developers.google.com/youtube/v3/docs/errors, with what they mean for the operator.
+_WAIT = {
+    "uploadLimitExceeded": ("the channel reached its daily upload limit", 12 * 3600),
+    "quotaExceeded": ("today's free API quota is used up; it is renewed at midnight Pacific time", 6 * 3600),
+    "rateLimitExceeded": ("too many requests in a short time", 300),
+    "userRateLimitExceeded": ("too many requests in a short time", 300),
+}
+_EXPLAIN = {
+    "youtubeSignupRequired": "this Google account has no YouTube channel yet. Create one on youtube.com",
+    "forbidden": "the channel may not upload right now. Look for messages in YouTube Studio",
+    "accessNotConfigured": "YouTube Data API v3 is not enabled in your Google Cloud project",
+    "insufficientPermissions": "upload permission was not granted. Run: clipagent connect youtube",
+    "invalidTitle": "the title is empty or not allowed",
+    "invalidDescription": "the description is not allowed",
+    "invalidTags": "the hashtags are not allowed",
+    "forbiddenPrivacySetting": "this privacy setting is not allowed for the channel",
+}
 CATEGORY_IDS = {"education": "27", "technology": "28", "comedy": "23", "sports": "17", "entertainment": "24"}
 
 
@@ -67,8 +85,8 @@ class YouTubePublisher(Publisher):
             raise PermanentError("A YouTube title needs 1 to 100 characters")
         if "<" in post.title + post.description or ">" in post.title + post.description:
             raise PermanentError("YouTube does not allow < or > in titles and descriptions")
-        if len(post.description.encode()) > 5000:
-            raise PermanentError("A YouTube description can have at most 5000 bytes")
+        if len(post.description) > 5000:
+            raise PermanentError("A YouTube description can have at most 5000 characters")
         if post.duration > 180:
             raise PermanentError("A YouTube Short can be at most 3 minutes long")
 
@@ -78,35 +96,51 @@ class YouTubePublisher(Publisher):
         try:
             return self._http().request(method, url, timeout=300, allow_redirects=False, **kwargs)
         except RefreshError as exc:
-            raise PermanentError(
-                "YouTube no longer accepts the saved connection. Run: clipagent connect youtube"
-            ) from exc
+            raise ConnectionExpired(_RECONNECT) from exc
         except (requests.ConnectionError, requests.Timeout, TransportError) as exc:
             raise RetryLater("YouTube is not reachable", 300) from exc
 
     @staticmethod
     def _raise_for(response: requests.Response) -> None:
-        reasons = ""
+        reasons, message = [], ""
         try:
             error = response.json()["error"]
-            reasons = (
-                " ".join(e.get("reason", "") for e in error.get("errors", [])) + f" {error.get('message', '')}"
-            )
+            message = str(error.get("message", ""))
+            reasons = [str(e.get("reason", "")) for e in error.get("errors", [])]
         except (ValueError, KeyError, TypeError, AttributeError):
             pass
-        text = f"YouTube answered {response.status_code}: {reasons.strip() or 'no details'}"
-        if "uploadLimitExceeded" in reasons or "quotaExceeded" in reasons or response.status_code == 429:
-            raise RetryLater(text, 6 * 3600)
+        wait = response.headers.get("Retry-After", "")
+        for reason in reasons:
+            if reason in _WAIT:
+                text, delay = _WAIT[reason]
+                raise RetryLater(f"YouTube: {text}", delay)
+        detail = next((_EXPLAIN[r] for r in reasons if r in _EXPLAIN), message or "no details")
+        text = f"YouTube answered {response.status_code}: {detail}"
+        if response.status_code == 429 or (response.status_code == 503 and wait.isdigit()):
+            raise RetryLater(text, min(max(int(wait), 30), 86_400) if wait.isdigit() else 900)
         if response.status_code >= 500:
             raise ClipAgentError(text)
+        if response.status_code == 401:
+            raise ConnectionExpired(_RECONNECT)
         raise PermanentError(text)
 
+    @staticmethod
+    def _tags(tags: list[str]) -> list[str]:
+        """YouTube counts at most 500 characters: separators, and two quotation marks for tags with spaces."""
+        kept, total = [], 0
+        for tag in tags:
+            total += len(tag) + 1 + (2 if " " in tag else 0)
+            if total > 500:
+                break
+            kept.append(tag)
+        return kept
+
     def _start(self, post: Post, size: int) -> str:
-        body = {
+        body: dict[str, dict] = {
             "snippet": {
                 "title": post.title,
                 "description": post.description,
-                "tags": post.tags[:15],
+                "tags": self._tags(post.tags),
                 "categoryId": CATEGORY_IDS.get(post.category, "22"),
             },
             # Always sent: YouTube makes a video public when the privacy status is left out.
@@ -115,6 +149,10 @@ class YouTubePublisher(Publisher):
                 "selfDeclaredMadeForKids": self.settings.publishing.youtube_made_for_kids,
             },
         }
+        if post.language:
+            body["snippet"] |= {"defaultLanguage": post.language, "defaultAudioLanguage": post.language}
+        if self.settings.publishing.youtube_altered_content:
+            body["status"]["containsSyntheticMedia"] = True
         response = self._request(
             "POST",
             UPLOAD_URL,
@@ -151,16 +189,20 @@ class YouTubePublisher(Publisher):
             )
             if response.status_code in (200, 201):
                 return self._done(response)
-            if response.status_code == 308 and state["size"] == size:
-                offset = self._offset(response)
-            elif response.status_code >= 500:
+            if response.status_code == 308:
+                # Not complete, so nothing is online. Continue, unless the post was changed in the meantime.
+                if state.get("post") == post.fingerprint:
+                    offset = self._offset(response)
+                else:
+                    state = {}
+            elif response.status_code not in (404, 410):
                 self._raise_for(response)
             elif state.get("final_sent"):
                 raise NeedsReview("The last upload attempt may have succeeded. Check YouTube Studio.")
             else:
                 state = {}
         if not state.get("session"):
-            state = {"session": self._start(post, size), "size": size}
+            state = {"session": self._start(post, size), "size": size, "post": post.fingerprint}
             save(state)
         with open(post.video, "rb") as handle:
             while True:
@@ -178,8 +220,14 @@ class YouTubePublisher(Publisher):
                 )
                 if response.status_code in (200, 201):
                     return self._done(response)
+                if response.status_code in (404, 410):
+                    save({})  # the session ended before the upload was complete: start a new one
+                    raise ClipAgentError("The upload session expired; the upload will start again")
                 if response.status_code != 308:
                     self._raise_for(response)
+                wait = response.headers.get("Retry-After", "")
+                if wait.isdigit() and int(wait) > 0:
+                    raise RetryLater("YouTube asked for a pause; the upload will continue", int(wait))
                 received = self._offset(response)
                 if received <= offset:
                     raise ClipAgentError("YouTube did not accept the data; the upload will be resumed")

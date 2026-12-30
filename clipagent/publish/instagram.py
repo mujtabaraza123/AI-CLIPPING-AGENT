@@ -7,21 +7,40 @@ from __future__ import annotations
 
 import logging
 import os
-import time
+import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 
 from ..config import Settings
 from ..errors import ClipAgentError, PermanentError, RetryLater
-from .base import NeedsReview, Post, Published, Publisher, SaveState, State
+from .base import ConnectionExpired, NeedsReview, Post, Published, Publisher, SaveState, State
 
 log = logging.getLogger("clipagent.publish.instagram")
 
 UPLOAD_BASE = "https://rupload.facebook.com/ig-api-upload"
-POLL_SECONDS = 10
-POLL_COUNT = 30
+POLL_SECONDS = 60  # Meta: check about once a minute
+MAX_POLLS = 60
+MAX_BYTES = 300 * 1024 * 1024
 _RATE_CODES = {4, 9, 17, 32, 613}
+# From Meta's "Instagram Platform error codes" page: codes that ask for another attempt.
+_TRY_AGAIN = {2207001, 2207003, 2207008, 2207020, 2207027, 2207032, 2207053}
+_EXPLAIN = {
+    2207026: "the video format is not supported",
+    2207042: "the daily publishing limit of this account is reached",
+    2207050: "the account is restricted. Open the Instagram app and follow its instructions",
+    2207051: "Instagram suspects spam and blocked the post. Wait, and post less often",
+}
+
+
+def _is_local(url: str) -> bool:
+    return urlsplit(url).hostname in ("127.0.0.1", "localhost")  # test servers
+
+
+def _code_in(text: str) -> int:
+    match = re.search(r"\b22070\d\d\b", text)
+    return int(match[0]) if match else 0
 
 
 class InstagramPublisher(Publisher):
@@ -48,6 +67,10 @@ class InstagramPublisher(Publisher):
         )
 
     def missing(self) -> str | None:
+        if "graph.facebook.com" not in self.settings.publishing.instagram_api_base and not _is_local(
+            self.settings.publishing.instagram_api_base
+        ):
+            return "instagram_api_base must be https://graph.facebook.com: Meta allows direct uploads only there"
         user, token = self._credentials()
         if user.isdigit() and token:
             return None
@@ -66,6 +89,10 @@ class InstagramPublisher(Publisher):
             raise PermanentError("An Instagram caption can have at most 2200 characters")
         if caption.count("#") > 30:
             raise PermanentError("Instagram allows at most 30 hashtags")
+        if caption.count("@") > 20:
+            raise PermanentError("Instagram allows at most 20 mentions (@)")
+        if post.video.stat().st_size > MAX_BYTES:
+            raise PermanentError("A Reel can be at most 300 MB")
         if not 3 <= post.duration <= 900:
             raise PermanentError("A Reel must last between 3 seconds and 15 minutes")
 
@@ -86,12 +113,22 @@ class InstagramPublisher(Publisher):
             return data
         error = data.get("error") if isinstance(data, dict) else None
         error = error if isinstance(error, dict) else {}
-        text = f"Instagram answered {response.status_code}: {error.get('message', 'no details')}"
-        if error.get("code") == 190:
-            raise PermanentError("Instagram no longer accepts the access token. Create a new one.")
-        if error.get("code") in _RATE_CODES or response.status_code == 429:
+        debug = data.get("debug_info") if isinstance(data, dict) else None  # the upload host's error format
+        debug = debug if isinstance(debug, dict) else {}
+        code, subcode = error.get("code"), error.get("error_subcode")
+        detail = _EXPLAIN.get(subcode) or error.get("message") or debug.get("message") or "no details"
+        text = f"Instagram answered {response.status_code}: {detail}"
+        if code == 190 or response.status_code == 401:
+            raise ConnectionExpired("Instagram no longer accepts the access token. Create a new one.")
+        if code in (10, 200):
+            raise PermanentError("The access token lacks the permission to publish (instagram_content_publish)")
+        if subcode in _EXPLAIN and subcode != 2207042:  # spam suspicion shares code 4 with rate limits
+            raise PermanentError(text)
+        if code in _RATE_CODES or response.status_code == 429:
             raise RetryLater(text, 6 * 3600)
-        if response.status_code >= 500 or error.get("is_transient"):
+        if response.status_code >= 500 or error.get("is_transient") or debug.get("retriable"):
+            raise ClipAgentError(text)
+        if subcode in _TRY_AGAIN:
             raise ClipAgentError(text)
         raise PermanentError(text)
 
@@ -105,18 +142,23 @@ class InstagramPublisher(Publisher):
 
     def publish(self, post: Post, state: State, save: SaveState) -> Published:
         user = self._credentials()[0]
-        status = ""
         if state.get("container"):
             try:
                 status, _ = self._status(state["container"])
+            except ConnectionExpired:
+                raise  # the saved state stays: the next approval asks again before sending anything
             except PermanentError as exc:
                 if state.get("publish_sent"):
                     raise NeedsReview(f"The last attempt may have succeeded; check Instagram. ({exc})") from exc
-                raise
+                status = "ERROR"  # never published and no longer usable
             if status == "PUBLISHED":
                 return Published(state["container"], "")
-            # EXPIRED and ERROR both mean this container was never published, so starting over is safe.
-            if status in ("EXPIRED", "ERROR") or not state.get("uploaded"):
+            # Any other status means that nothing is online, so starting over is safe.
+            if (
+                status in ("EXPIRED", "ERROR")
+                or not state.get("uploaded")
+                or state.get("post") != post.fingerprint
+            ):
                 state = {}
         if not state.get("container"):
             data = self._call(
@@ -129,7 +171,7 @@ class InstagramPublisher(Publisher):
                     "share_to_feed": "true",
                 },
             )
-            state = {"container": str(data["id"])}
+            state = {"container": str(data["id"]), "post": post.fingerprint}
             save(state)
             with open(post.video, "rb") as handle:
                 self._call(
@@ -141,17 +183,22 @@ class InstagramPublisher(Publisher):
                 )
             state = state | {"uploaded": True}
             save(state)
-        for _ in range(POLL_COUNT):
-            status, detail = self._status(state["container"])
-            if status in ("ERROR", "EXPIRED"):
-                raise PermanentError(f"Instagram could not process the video: {detail or status}")
-            if status == "PUBLISHED":
-                return Published(state["container"], "")
-            if status == "FINISHED":
-                break
-            time.sleep(POLL_SECONDS)
-        else:
-            raise RetryLater("Instagram is still processing the video", 120)
+        status, detail = self._status(state["container"])
+        if status in ("ERROR", "EXPIRED"):
+            save({})
+            code = _code_in(detail)
+            text = f"Instagram could not process the video: {_EXPLAIN.get(code) or detail or status}"
+            raise ClipAgentError(text) if code in _TRY_AGAIN else PermanentError(text)
+        if status == "PUBLISHED":
+            return Published(state["container"], "")
+        if status != "FINISHED":
+            # Give the worker back to other jobs instead of waiting here.
+            polls = state.get("polls", 0) + 1
+            save(state | {"polls": polls})
+            if polls > MAX_POLLS:
+                save({})
+                raise PermanentError("Instagram did not finish processing the video within an hour")
+            raise RetryLater("Instagram is still processing the video", POLL_SECONDS)
         state = state | {"publish_sent": True}
         save(state)
         media_id = str(

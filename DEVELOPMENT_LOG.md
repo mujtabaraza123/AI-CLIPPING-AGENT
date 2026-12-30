@@ -90,3 +90,25 @@ Newest phase last. All work happens on `ai-agent-development`; nothing is pushed
 - A real YouTube download (YouTube is blocked in the build environment, and no authorized video was named).
 - Real posts and account connections. These need the owner's accounts and explicit go-ahead.
 - Quality of the chosen moments on real long videos. So far only short synthesized talks were used.
+
+# Second round (owner away; decisions made independently)
+
+## Task 5: Publishers checked against the official documentation
+
+Sources: Google's machine-readable API description (`googleapis.com`, revision 20261222) read directly. The pages on
+developers.google.com, developers.facebook.com and support.google.com are blocked in the build environment, so they
+were read only through web search results limited to those sites. Blocked, logged, not bypassed.
+
+Corrected:
+- Instagram direct upload works only with Facebook Login. The guide wrongly offered graph.instagram.com; the program
+  now refuses that setting with an explanation.
+- Reels must have no MP4 edit list; FFmpeg writes one by default. Switched off, and checked in the tests.
+- Instagram asks for one status check per minute. The worker no longer waits; it does other jobs in between.
+- Error 2207051 (suspected spam) shares code 4 with rate limits and was retried. It now stops.
+- YouTube counts 5000 characters for descriptions, not bytes, and 500 for all tags together. `Retry-After` is obeyed.
+- Uploads from unverified Google projects are no longer locked to private (stated in the API description).
+- Own flaw: when a failed post was edited and approved again, a resumed upload would have used the old title.
+- Errors now say what to do in plain words.
+
+Tests (all against local pretend servers): expired and revoked tokens (with Google's real library), quota and rate
+limits, lost connections before and after every step, expired sessions, slow processing, duplicate prevention.

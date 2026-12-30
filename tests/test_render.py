@@ -106,6 +106,8 @@ def test_every_shape_becomes_vertical(tmp_path, size, audio, layout, expected):
     assert (info.width, info.height, info.has_audio, result.layout) == (1080, 1920, True, expected)
     assert info.duration == pytest.approx(4, abs=0.15)
     assert result.thumbnail.stat().st_size > 1000
+    data = result.path.read_bytes()
+    assert b"elst" not in data and data.index(b"moov") < data.index(b"mdat")  # Meta's rules for Reels
     assert sorted(p.name for p in (tmp_path / "out").iterdir() if p.is_dir()) == []
 
 

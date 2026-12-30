@@ -161,6 +161,8 @@ def render_clip(
                 "2",
                 "-movflags",
                 "+faststart",
+                "-use_editlist",  # Meta's Reels specification: no edit lists
+                "0",
                 "out.mp4",
             ],
             cwd=work,

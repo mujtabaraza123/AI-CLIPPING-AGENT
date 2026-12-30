@@ -30,8 +30,8 @@ The program may only upload. It cannot read, change or delete videos.
 
 - Uploads are private unless you choose otherwise.
 - While the consent screen is in "Testing", Google ends the connection after 7 days. Connect again, or publish the app.
-- Google used to lock uploads from unaudited API projects to private. Its documentation says this ended in November
-  2026, but other pages still describe the old rule. If a public upload stays private, this is the likely reason.
+- Uploads through your own Google project can be public. (Until 2026, Google locked uploads from unaudited projects
+  to private. Its current API description says this no longer applies.)
 - To disconnect, delete `secrets/youtube_token.json` and remove access in your
   [Google account](https://myaccount.google.com/permissions).
 
@@ -56,8 +56,9 @@ clipagent connect instagram
 
 - Reels are always public. The API has no private option.
 - Tokens expire, usually after about 60 days. Then create a new one.
-- Meta retires old API versions. If requests fail for that reason, raise `instagram_api_version`.
-- If you use "Instagram API with Instagram login", set `instagram_api_base = "https://graph.instagram.com"`.
+- Meta retires old API versions; v24.0 is listed until February 2028. If requests fail for that reason, raise `instagram_api_version`.
+- Choose "Instagram API with **Facebook Login**". Meta allows direct file uploads only with it, not with
+  "Instagram Login".
 
 ## When something goes wrong
 

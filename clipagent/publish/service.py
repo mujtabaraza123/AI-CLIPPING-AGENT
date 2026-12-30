@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from pathlib import Path
 from sqlite3 import Row
@@ -44,14 +45,24 @@ def _clip(db: Database, clip_id: int) -> Row:
 
 
 def build_post(db: Database, clip: Row, platform: str, privacy: str) -> Post:
-    source = db.one("SELECT * FROM sources WHERE id=?", clip["source_id"])
+    source = db.one(
+        "SELECT s.*, t.language FROM sources s LEFT JOIN transcripts t ON t.source_id=s.id WHERE s.id=?",
+        clip["source_id"],
+    )
     auth = rights.check_source(db, clip["source_id"])
     credit = clean(rights.credit_line(auth, source))
     tags = [t.lstrip("#") for t in clip["hashtags"].split() if t.strip("#")]
     hashtags = " ".join(f"#{t}" for t in [*tags, *(["Shorts"] if platform == "youtube" else ["reels"])])
     description = "\n\n".join(part for part in (clip["description"].strip(), credit, hashtags) if part)
     return Post(
-        _video_path(clip), clip["title"], description, tags, clip["category"], privacy, clip["end"] - clip["start"]
+        _video_path(clip),
+        clip["title"],
+        description,
+        tags,
+        clip["category"],
+        privacy,
+        clip["end"] - clip["start"],
+        source["language"] if re.fullmatch("[a-z]{2}", source["language"] or "") else "",
     )
 
 

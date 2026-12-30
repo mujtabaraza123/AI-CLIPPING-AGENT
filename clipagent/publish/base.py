@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -17,6 +19,10 @@ class NeedsReview(PermanentError):
     """The post may or may not be online. A person must look before anything is sent again."""
 
 
+class ConnectionExpired(PermanentError):
+    """The platform no longer accepts the saved connection. Saved upload state stays valid."""
+
+
 @dataclass(frozen=True)
 class Post:
     video: Path
@@ -26,6 +32,14 @@ class Post:
     category: str = "general"
     privacy: str = "private"
     duration: float = 0.0
+    language: str = ""
+
+    @property
+    def fingerprint(self) -> str:
+        """Changes when anything that would be posted changes, so that old upload state is not reused."""
+        content = [self.title, self.description, self.tags, self.category, self.privacy, self.language]
+        content.append(self.video.stat().st_size)
+        return hashlib.sha256(json.dumps(content).encode()).hexdigest()[:16]
 
 
 @dataclass(frozen=True)

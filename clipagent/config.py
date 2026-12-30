@@ -65,6 +65,7 @@ class PublishSettings:
     mode: str = "dry_run"
     youtube_privacy: str = "private"
     youtube_made_for_kids: bool = False
+    youtube_altered_content: bool = False
     max_per_day: int = 3
     min_gap_minutes: int = 60
     instagram_api_base: str = "https://graph.facebook.com"

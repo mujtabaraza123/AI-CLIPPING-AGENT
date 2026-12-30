@@ -33,6 +33,7 @@ class Remote:
 @pytest.fixture
 def remote(monkeypatch, settings):
     state = Remote()
+    state.real_http = youtube.YouTubePublisher._http
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -60,7 +61,8 @@ def remote(monkeypatch, settings):
                 return self.connection.close()
             if fault and fault.startswith("{"):
                 data = json.loads(fault)
-                return self.reply(data.pop("http"), data)
+                pause = data.pop("retry_after", None)
+                return self.reply(data.pop("http"), data, **({"Retry-After": str(pause)} if pause else {}))
             result = finish()
             if fault == "after":  # it worked, but the answer never arrives
                 self.close_connection = True
@@ -130,7 +132,6 @@ def remote(monkeypatch, settings):
     monkeypatch.setattr(youtube.YouTubePublisher, "_http", lambda self: requests.Session())
     monkeypatch.setattr(youtube.YouTubePublisher, "missing", lambda self: None)
     monkeypatch.setattr(instagram, "UPLOAD_BASE", f"{base}/rupload")
-    monkeypatch.setattr(instagram, "POLL_SECONDS", 0)
     monkeypatch.setenv("INSTAGRAM_USER_ID", "42")
     monkeypatch.setenv("INSTAGRAM_ACCESS_TOKEN", "tok")
     settings.publishing.instagram_api_base = base
@@ -269,6 +270,112 @@ def test_uncertain_youtube_upload_waits_for_a_person(db, settings, remote, clip)
     assert db.one("SELECT * FROM publications")["status"] == "published"
 
 
+@pytest.mark.parametrize("platform,first", [("youtube", ("chunk", "before")), ("instagram", ("publish", "before"))])
+def test_edited_texts_are_used_after_a_failure(db, settings, remote, clip, platform, first):
+    remote.fail = [first]
+    service.approve(db, settings, clip, platform)
+    work(db, settings)
+    db.run("UPDATE jobs SET status='failed'")
+    service.failed(db, 1, "gave up")
+    service.edit_clip(db, clip, "Corrected title", "Body", "")
+    service.approve(db, settings, clip, platform)
+    assert work(db, settings, 3)["status"] == "published"
+    if platform == "youtube":
+        assert [v["meta"]["snippet"]["title"] for v in remote.videos] == ["Corrected title"]
+    else:
+        assert len(remote.reels) == 1
+        assert remote.containers[remote.reels[0]]["form"]["caption"][0].startswith("Corrected title")
+
+
+def test_token_expires_after_instagram_published(db, settings, remote, clip):
+    """The post is online but the answer was lost, and then the token expires: still only one post."""
+    remote.fail = [("publish", "after"), ("status", '{"http": 401, "error": {"code": 190}}')]
+    service.approve(db, settings, clip, "instagram")
+    row = work(db, settings, 2)
+    assert row["status"] == "failed" and "access token" in row["error"]
+    service.approve(db, settings, clip, "instagram")  # after the owner made a new token
+    assert work(db, settings)["status"] == "published" and len(remote.reels) == 1
+
+
+def test_slow_instagram_processing_does_not_block_the_worker(db, settings, remote, clip):
+    busy = json.dumps({"http": 200, "status_code": "IN_PROGRESS"})
+    remote.fail = [("status", busy)] * 3
+    service.approve(db, settings, clip, "instagram")
+    started = time.time()
+    assert work(db, settings, 2)["status"] == "uploading" and time.time() - started < 5
+    job = db.one("SELECT * FROM jobs")
+    assert job["attempts"] == 0 and 30 < job["run_after"] - time.time() <= 60
+    assert work(db, settings, 2)["status"] == "published" and len(remote.reels) == 1
+
+
+@pytest.mark.parametrize("detail,status", [("Error 2207026", "failed"), ("Error 2207053", "published")])
+def test_instagram_processing_errors(db, settings, remote, clip, detail, status):
+    remote.fail = [("status", json.dumps({"http": 200, "status_code": "ERROR", "status": detail}))]
+    service.approve(db, settings, clip, "instagram")
+    row = work(db, settings, 3)
+    assert row["status"] == status and len(remote.reels) == (status == "published")
+
+
+def test_youtube_pauses_when_asked(db, settings, remote, clip):
+    remote.fail = [("chunk", ""), ("chunk", '{"http": 503, "retry_after": 1234}')]
+    service.approve(db, settings, clip, "youtube")
+    work(db, settings)
+    job = db.one("SELECT * FROM jobs")
+    assert job["attempts"] == 0 and 1200 < job["run_after"] - time.time() <= 1234
+    assert work(db, settings)["status"] == "published" and len(remote.videos) == 1
+
+
+def test_youtube_token_with_the_real_google_library(db, settings, remote, clip, monkeypatch, tmp_path):
+    """The real google-auth code runs against a local token server: refresh first, then a revoked token."""
+    import google.oauth2.credentials as google_credentials
+
+    answers = [(200, {"access_token": "fresh", "expires_in": 3600}), (400, {"error": "invalid_grant"})]
+
+    class TokenServer(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            code, data = answers.pop(0)
+            body = json.dumps(data).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), TokenServer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(google_credentials, "_GOOGLE_OAUTH2_TOKEN_ENDPOINT", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setattr(youtube.YouTubePublisher, "_http", remote.real_http)
+    monkeypatch.setenv("CLIPAGENT_SECRETS", str(tmp_path))
+    write_secret(tmp_path / "youtube_token.json", json.dumps({
+        "refresh_token": "r", "client_id": "c", "client_secret": "s", "token": "old", "expiry": "2020-01-01T00:00:00Z"}))
+    try:
+        service.approve(db, settings, clip, "youtube")
+        assert work(db, settings)["status"] == "published"
+        assert remote.requests[-1][2]["authorization"] == "Bearer fresh"
+        db.run("UPDATE publications SET status='failed'")
+        service.approve(db, settings, clip, "youtube")
+        row = work(db, settings)
+        assert row["status"] == "failed" and "clipagent connect youtube" in row["error"]
+    finally:
+        server.shutdown()
+
+
+def test_direct_upload_needs_the_facebook_host(settings, monkeypatch):
+    monkeypatch.setenv("INSTAGRAM_USER_ID", "1")
+    monkeypatch.setenv("INSTAGRAM_ACCESS_TOKEN", "t")
+    settings.publishing.instagram_api_base = "https://graph.instagram.com"
+    assert "graph.facebook.com" in instagram.InstagramPublisher(settings).missing()
+
+
+def test_tag_limit():
+    kept = youtube.YouTubePublisher._tags(["a" * 60] * 20)
+    assert len(kept) == 8 and youtube.YouTubePublisher._tags(["x y"] * 100).__len__() == 83
+
+
 def test_unfinished_expired_session_starts_over(db, settings, remote, clip):
     remote.fail = [("chunk", ""), ("chunk", "before")]
     service.approve(db, settings, clip, "youtube")
@@ -279,6 +386,15 @@ def test_unfinished_expired_session_starts_over(db, settings, remote, clip):
 
 @pytest.mark.parametrize("platform,step,error,status,queued", [
     ("youtube", "start", {"http": 403, "error": {"errors": [{"reason": "quotaExceeded"}]}}, "uploading", True),
+    ("youtube", "start", {"http": 400, "error": {"errors": [{"reason": "uploadLimitExceeded"}]}}, "uploading", True),
+    ("youtube", "start", {"http": 403, "error": {"errors": [{"reason": "rateLimitExceeded"}]}}, "uploading", True),
+    ("youtube", "start", {"http": 401, "error": {"errors": [{"reason": "youtubeSignupRequired"}]}}, "failed", False),
+    ("instagram", "publish", {"http": 400, "error": {"code": 4, "error_subcode": 2207051}}, "failed", False),
+    ("instagram", "publish", {"http": 400, "error": {"code": 9, "error_subcode": 2207042}}, "uploading", True),
+    ("instagram", "publish", {"http": 400, "error": {"code": -1, "error_subcode": 2207001}}, "uploading", True),
+    ("instagram", "container", {"http": 403, "error": {"code": 10}}, "failed", False),
+    ("instagram", "upload", {"http": 400, "debug_info": {"retriable": True, "message": "x"}}, "uploading", True),
+    ("instagram", "upload", {"http": 400, "debug_info": {"retriable": False, "message": "x"}}, "failed", False),
     ("youtube", "start", {"http": 401, "error": {"message": "bad"}}, "failed", False),
     ("youtube", "start", {"http": 400, "error": "odd"}, "failed", False),
     ("instagram", "container", {"http": 400, "error": {"code": 190}}, "failed", False),

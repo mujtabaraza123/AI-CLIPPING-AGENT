@@ -39,6 +39,7 @@ highlight_color = "#FFE600"
 mode = "dry_run"                   # off, dry_run (nothing is sent) or live
 youtube_privacy = "private"        # private, unlisted or public
 youtube_made_for_kids = false
+youtube_altered_content = false    # true: tell viewers the video shows realistic AI-made or altered scenes
 max_per_day = 3                    # per platform
 min_gap_minutes = 60
 instagram_api_base = "https://graph.facebook.com"

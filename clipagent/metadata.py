@@ -9,10 +9,17 @@ from .highlights import Candidate
 
 TITLE_LIMIT = 80
 _TAGS = {
-    "motivation": ["motivation", "mindset"], "comedy": ["comedy", "funny"], "education": ["learning", "facts"],
-    "technology": ["technology", "tech"], "business": ["business", "entrepreneur"], "story": ["storytime"],
-    "health": ["health", "wellness"], "sports": ["sports"], "entertainment": ["entertainment"],
-    "visual": ["visuals"], "general": ["podcast"],
+    "motivation": ["motivation", "mindset"],
+    "comedy": ["comedy", "funny"],
+    "education": ["learning", "facts"],
+    "technology": ["technology", "tech"],
+    "business": ["business", "entrepreneur"],
+    "story": ["storytime"],
+    "health": ["health", "wellness"],
+    "sports": ["sports"],
+    "entertainment": ["entertainment"],
+    "visual": ["visuals"],
+    "general": ["podcast"],
 }
 _STOP = set("""
 a about actually after again all also always am an and any anything are around as ask at away back be
@@ -38,7 +45,7 @@ def shorten(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     cut = text[: limit - 1]
-    if " " in cut[limit // 2:]:
+    if " " in cut[limit // 2 :]:
         cut = cut.rsplit(" ", 1)[0]
     return cut.rstrip(" ,;:-") + "\u2026"
 

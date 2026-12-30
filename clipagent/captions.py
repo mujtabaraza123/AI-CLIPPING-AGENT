@@ -18,8 +18,11 @@ _RTL = re.compile("[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]")
 def clip_words(words: Iterable[Word], start: float, end: float) -> list[Word]:
     """Words spoken inside the clip, with times relative to its start."""
     length = end - start
-    return [Word(max(0.0, w.start - start), min(length, w.end - start), w.text, w.prob)
-            for w in words if (w.start + w.end) / 2 > start and (w.start + w.end) / 2 < end]
+    return [
+        Word(max(0.0, w.start - start), min(length, w.end - start), w.text, w.prob)
+        for w in words
+        if (w.start + w.end) / 2 > start and (w.start + w.end) / 2 < end
+    ]
 
 
 def group_words(words: list[Word]) -> list[list[Word]]:
@@ -27,10 +30,13 @@ def group_words(words: list[Word]) -> list[list[Word]]:
     groups: list[list[Word]] = []
     for word in words:
         current = groups[-1] if groups else None
-        if (current is None or len(current) >= MAX_WORDS
-                or sum(len(w.text) + 1 for w in current) + len(word.text) > MAX_CHARS
-                or word.start - current[-1].end > MAX_GAP
-                or re.search(r"[.!?\u06d4\u061f\u0964]$", current[-1].text)):
+        if (
+            current is None
+            or len(current) >= MAX_WORDS
+            or sum(len(w.text) + 1 for w in current) + len(word.text) > MAX_CHARS
+            or word.start - current[-1].end > MAX_GAP
+            or re.search(r"[.!?\u06d4\u061f\u0964]$", current[-1].text)
+        ):
             groups.append([word])
         else:
             current.append(word)
@@ -58,27 +64,46 @@ def _color(value: str) -> str:
     return f"&H00{blue}{green}{red}".upper()
 
 
-def build_ass(words: list[Word], settings: RenderSettings, title: str = "", *,
-              title_low: bool = False) -> str:
+def build_ass(words: list[Word], settings: RenderSettings, title: str = "", *, title_low: bool = False) -> str:
     """`title_low` puts the title above the captions instead of at the top, where a cropped face would be."""
     font = _escape(settings.font).replace(",", " ")
     scale = settings.height / 1920
     size, margin = round(settings.font_size * scale), round(90 * scale)
     # The lower fifth and the top edge stay free: both apps cover them with their own controls.
-    style = (f"Style: {{}},{font},{{}},&H00FFFFFF,&H00FFFFFF,{{}},-1,0,0,0,100,100,0,0,"
-             f"{{}},{margin},{margin},{{}},-1")  # -1: detect the text direction
+    style = (
+        f"Style: {{}},{font},{{}},&H00FFFFFF,&H00FFFFFF,{{}},-1,0,0,0,100,100,0,0,"
+        f"{{}},{margin},{margin},{{}},-1"
+    )  # -1: detect the text direction
     title_place, title_margin = (2, round(700 * scale)) if title_low else (8, round(230 * scale))
     lines = [
-        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {settings.width}", f"PlayResY: {settings.height}",
-        "WrapStyle: 0", "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        f"PlayResX: {settings.width}",
+        f"PlayResY: {settings.height}",
+        "WrapStyle: 0",
+        "ScaledBorderAndShadow: yes",
+        "",
+        "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold,"
         " Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment,"
         " MarginL, MarginR, MarginV, Encoding",
-        style.format("Caption", size, "&H00000000,&H80000000", f"1,{round(6 * scale)},{round(2 * scale)},2",
-                     round(470 * scale)),
-        style.format("Title", round(size * 0.72), "&H30000000,&H30000000",
-                     f"4,0,{round(18 * scale)},{title_place}", title_margin),
-        "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+        style.format(
+            "Caption",
+            size,
+            "&H00000000,&H80000000",
+            f"1,{round(6 * scale)},{round(2 * scale)},2",
+            round(470 * scale),
+        ),
+        style.format(
+            "Title",
+            round(size * 0.72),
+            "&H30000000,&H30000000",
+            f"4,0,{round(18 * scale)},{title_place}",
+            title_margin,
+        ),
+        "",
+        "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     if title and settings.hook_title:
         lines.append(f"Dialogue: 1,{_ass_time(0)},{_ass_time(TITLE_SECONDS)},Title,,0,0,0,,{_escape(title)}")
@@ -91,8 +116,10 @@ def build_ass(words: list[Word], settings: RenderSettings, title: str = "", *,
                 # Colour tags split the text into runs, which puts right-to-left words in the wrong order.
                 last = min(group[-1].end + 0.25, following)
                 if last - group[0].start >= 0.01:
-                    lines.append(f"Dialogue: 0,{_ass_time(group[0].start)},{_ass_time(last)},Caption,,0,0,0,,"
-                                 + " ".join(_escape(w.text) for w in group))
+                    lines.append(
+                        f"Dialogue: 0,{_ass_time(group[0].start)},{_ass_time(last)},Caption,,0,0,0,,"
+                        + " ".join(_escape(w.text) for w in group)
+                    )
                 continue
             for i, word in enumerate(group):
                 begin = word.start
@@ -101,7 +128,8 @@ def build_ass(words: list[Word], settings: RenderSettings, title: str = "", *,
                     continue
                 text = " ".join(
                     f"{{\\1c{accent}&}}{_escape(w.text)}{{\\1c&H00FFFFFF&}}" if k == i else _escape(w.text)
-                    for k, w in enumerate(group))
+                    for k, w in enumerate(group)
+                )
                 lines.append(f"Dialogue: 0,{_ass_time(begin)},{_ass_time(finish)},Caption,,0,0,0,,{text}")
     return "\n".join(lines) + "\n"
 
@@ -110,4 +138,5 @@ def build_srt(words: list[Word]) -> str:
     return "\n".join(
         f"{n}\n{_srt_time(g[0].start)} --> {_srt_time(max(g[-1].end, g[0].start + 0.1))}\n"
         f"{' '.join(w.text for w in g).replace('-->', '->')}\n"
-        for n, g in enumerate(group_words(words), 1))
+        for n, g in enumerate(group_words(words), 1)
+    )

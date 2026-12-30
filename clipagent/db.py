@@ -138,5 +138,8 @@ class Database:
     def event(self, subject: str, message: str, level: str = "info") -> None:
         self.run(
             "INSERT INTO events (ts, level, subject, message) VALUES (?,?,?,?)",
-            time.time(), level, subject, redact(message),
+            time.time(),
+            level,
+            subject,
+            redact(message),
         )

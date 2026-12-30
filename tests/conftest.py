@@ -36,8 +36,22 @@ def make_video(path, seconds=20, size="640x360", audio=True, pattern="testsrc2",
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"{pattern}=s={size}:r=25"]
     if audio:
         cmd += ["-f", "lavfi", "-i", f"sine=f=300:d={seconds}", "-c:a", "aac"]
-    subprocess.run([*cmd, *extra, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-t", str(seconds),
-                    str(path)], check=True)
+    subprocess.run(
+        [
+            *cmd,
+            *extra,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-t",
+            str(seconds),
+            str(path),
+        ],
+        check=True,
+    )
     return path
 
 

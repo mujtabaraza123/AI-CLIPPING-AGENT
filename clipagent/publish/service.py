@@ -1,0 +1,287 @@
+"""The approval gate and the publish job.
+
+Rules, all enforced here and not in the user interface:
+  1. A clip is posted only after a person approved that clip for that platform.
+  2. The approval records the mode it was given in. One given in dry_run mode never becomes a live post.
+  3. The rights behind the source must be active both when approving and when posting.
+  4. A clip goes to a platform at most once. If an interrupted upload might have worked, a person decides.
+  5. Daily limits and spacing are respected across all workers.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from pathlib import Path
+from sqlite3 import Row
+
+from .. import rights
+from ..config import Settings
+from ..db import Database
+from ..errors import DuplicateError, PermanentError, RetryLater
+from ..jobs import enqueue
+from ..metadata import clean, shorten
+from .base import NeedsReview, Post, Publisher
+from .instagram import InstagramPublisher
+from .youtube import YouTubePublisher
+
+log = logging.getLogger("clipagent.publish")
+
+PLATFORMS = ("youtube", "instagram")
+DAY = 86_400
+
+
+def make_publisher(platform: str, settings: Settings) -> Publisher:
+    return {"youtube": YouTubePublisher, "instagram": InstagramPublisher}[platform](settings)
+
+
+def _clip(db: Database, clip_id: int) -> Row:
+    clip = db.one("SELECT * FROM clips WHERE id=?", clip_id)
+    if clip is None:
+        raise PermanentError(f"Clip {clip_id} does not exist")
+    return clip
+
+
+def build_post(db: Database, clip: Row, platform: str, privacy: str) -> Post:
+    source = db.one("SELECT * FROM sources WHERE id=?", clip["source_id"])
+    auth = rights.check_source(db, clip["source_id"])
+    credit = clean(rights.credit_line(auth, source))
+    tags = [t.lstrip("#") for t in clip["hashtags"].split() if t.strip("#")]
+    hashtags = " ".join(f"#{t}" for t in [*tags, *(["Shorts"] if platform == "youtube" else ["reels"])])
+    description = "\n\n".join(part for part in (clip["description"].strip(), credit, hashtags) if part)
+    return Post(
+        _video_path(clip), clip["title"], description, tags, clip["category"], privacy, clip["end"] - clip["start"]
+    )
+
+
+def _video_path(clip: Row) -> Path:
+    path = Path(clip["path"] or "")
+    if not clip["path"] or not path.is_file():
+        raise PermanentError(f"The video file of clip {clip['id']} is missing")
+    return path
+
+
+def approve(
+    db: Database,
+    settings: Settings,
+    clip_id: int,
+    platform: str,
+    *,
+    privacy: str | None = None,
+    scheduled_at: float | None = None,
+) -> int:
+    """Record a person's decision to post one clip on one platform, and queue it."""
+    mode = settings.publishing.mode
+    if platform not in PLATFORMS:
+        raise PermanentError(f"Unknown platform {platform!r}")
+    if mode == "off":
+        raise PermanentError("Publishing is off (publishing.mode in config.toml)")
+    clip = _clip(db, clip_id)
+    if clip["status"] != "rendered":
+        raise PermanentError(f"Clip {clip_id} is {clip['status']}; only rendered clips can be approved")
+    # Instagram has no private posts; being honest about that beats storing a wish.
+    privacy = "public" if platform == "instagram" else privacy or settings.publishing.youtube_privacy
+    if privacy not in ("private", "unlisted", "public"):
+        raise PermanentError(f"Unknown privacy {privacy!r}")
+    publisher = make_publisher(platform, settings)
+    publisher.check(build_post(db, clip, platform, privacy))
+    if mode == "live" and publisher.missing():
+        raise PermanentError(publisher.missing())
+    now = time.time()
+    with db.tx() as con:
+        old = con.execute(
+            "SELECT * FROM publications WHERE clip_id=? AND platform=?", (clip_id, platform)
+        ).fetchone()
+        if old and old["status"] == "needs_review":
+            raise PermanentError(
+                "An earlier attempt may already be online. Check the platform and resolve it first."
+            )
+        if old and old["status"] not in ("dry_run_ok", "failed", "cancelled"):
+            raise DuplicateError(f"Clip {clip_id} is already {old['status']} for {platform}", old["id"])
+        if old:
+            publication_id = old["id"]
+            con.execute(
+                "UPDATE publications SET mode=?, status='approved', privacy=?, scheduled_at=?, approved_at=?,"
+                " error=NULL WHERE id=?",
+                (mode, privacy, scheduled_at, now, publication_id),
+            )
+        else:
+            publication_id = con.execute(
+                "INSERT INTO publications (clip_id, platform, mode, status, privacy, scheduled_at, approved_at)"
+                " VALUES (?,?,?,'approved',?,?,?)",
+                (clip_id, platform, mode, privacy, scheduled_at, now),
+            ).lastrowid
+        enqueue(con, "publish", publication_id, run_after=scheduled_at)
+    db.event(f"clip:{clip_id}", f"Approved for {platform} ({mode}, {privacy})")
+    return publication_id
+
+
+def cancel(db: Database, publication_id: int) -> bool:
+    """Withdraw an approval whose upload has not started."""
+    with db.tx() as con:
+        done = (
+            con.execute(
+                "UPDATE publications SET status='cancelled' WHERE id=? AND status='approved'", (publication_id,)
+            ).rowcount
+            == 1
+        )
+        if done:
+            con.execute(
+                "UPDATE jobs SET status='cancelled', updated_at=? WHERE kind='publish' AND target_id=?"
+                " AND status='queued'",
+                (time.time(), publication_id),
+            )
+    return done
+
+
+def resolve(db: Database, publication_id: int, is_online: bool, url: str = "") -> bool:
+    """Settle an uncertain post after a person looked at the platform."""
+    if is_online:
+        return (
+            db.run(
+                "UPDATE publications SET status='published', remote_url=?, published_at=?, error=NULL"
+                " WHERE id=? AND status='needs_review'",
+                clean(url),
+                time.time(),
+                publication_id,
+            )
+            == 1
+        )
+    return (
+        db.run(
+            "UPDATE publications SET status='failed', remote_state='{}' WHERE id=? AND status='needs_review'",
+            publication_id,
+        )
+        == 1
+    )
+
+
+def reject(db: Database, clip_id: int) -> None:
+    """Discard a clip. It stays on record so that the same moment is not proposed again."""
+    with db.tx() as con:
+        busy = con.execute(
+            "SELECT status FROM publications WHERE clip_id=? AND status IN"
+            " ('uploading','published','needs_review')",
+            (clip_id,),
+        ).fetchone()
+        if busy:
+            raise PermanentError(f"Clip {clip_id} is already {busy['status']}")
+        con.execute(
+            "UPDATE jobs SET status='cancelled', updated_at=? WHERE kind='publish' AND status='queued' AND"
+            " target_id IN (SELECT id FROM publications WHERE clip_id=?)",
+            (time.time(), clip_id),
+        )
+        con.execute("UPDATE publications SET status='cancelled' WHERE clip_id=? AND status='approved'", (clip_id,))
+        con.execute(
+            "UPDATE clips SET status='rejected' WHERE id=? AND status IN ('rendered','failed','proposed')",
+            (clip_id,),
+        )
+
+
+def edit_clip(db: Database, clip_id: int, title: str, description: str, hashtags: str) -> None:
+    """Change the texts of a clip. What was approved is what gets posted, so approved clips are locked."""
+    title = shorten(clean(title), 100)
+    if not title:
+        raise PermanentError("The title cannot be empty")
+    description = "\n".join(clean(line) for line in description.splitlines()).strip()
+    tags = " ".join(dict.fromkeys("#" + t.strip("#,") for t in hashtags.split() if t.strip("#,")))
+    with db.tx() as con:
+        if con.execute(
+            "SELECT 1 FROM publications WHERE clip_id=? AND status IN ('approved','uploading',"
+            "'published','needs_review')",
+            (clip_id,),
+        ).fetchone():
+            raise PermanentError("This clip is approved or published. Cancel the approval to edit it.")
+        con.execute(
+            "UPDATE clips SET title=?, description=?, hashtags=? WHERE id=?", (title, description, tags, clip_id)
+        )
+
+
+def _reserve_slot(db: Database, settings: Settings, publication: Row) -> None:
+    """Move a live post to 'uploading' if the posting limits allow it right now."""
+    now, cfg = time.time(), settings.publishing
+    with db.tx() as con:
+        current = con.execute("SELECT status FROM publications WHERE id=?", (publication["id"],)).fetchone()
+        if current["status"] == "uploading":
+            return  # an interrupted attempt already holds its slot
+        if current["status"] != "approved":
+            raise PermanentError(f"This post is {current['status']}")
+        recent = con.execute(
+            "SELECT COALESCE(published_at, ?) AS at FROM publications WHERE platform=? AND mode='live' AND id<>?"
+            " AND (status='uploading' OR published_at > ?) ORDER BY at",
+            (now, publication["platform"], publication["id"], now - DAY),
+        ).fetchall()
+        if recent and len(recent) >= cfg.max_per_day:
+            raise RetryLater(
+                f"Daily limit of {cfg.max_per_day} posts reached",
+                max(60, recent[-cfg.max_per_day]["at"] + DAY - now),
+            )
+        if recent and now - recent[-1]["at"] < cfg.min_gap_minutes * 60:
+            raise RetryLater(
+                "Waiting between two posts", max(60, recent[-1]["at"] + cfg.min_gap_minutes * 60 - now)
+            )
+        con.execute("UPDATE publications SET status='uploading' WHERE id=?", (publication["id"],))
+
+
+def publish_job(db: Database, settings: Settings, publication_id: int, publisher: Publisher | None = None) -> None:
+    """Job: carry out one approval. Safe to repeat after a crash."""
+    row = db.one("SELECT * FROM publications WHERE id=?", publication_id)
+    if row is None or row["status"] not in ("approved", "uploading"):
+        return
+    clip = _clip(db, row["clip_id"])
+    post = build_post(db, clip, row["platform"], row["privacy"])
+    publisher = publisher or make_publisher(row["platform"], settings)
+    publisher.check(post)
+    if row["mode"] == "dry_run":
+        folder = settings.home / "dry_run"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"clip{clip['id']}_{row['platform']}.json").write_text(
+            json.dumps(
+                {
+                    "platform": row["platform"],
+                    "privacy": post.privacy,
+                    "title": post.title,
+                    "description": post.description,
+                    "tags": post.tags,
+                    "video": str(post.video),
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        db.run("UPDATE publications SET status='dry_run_ok' WHERE id=? AND status='approved'", publication_id)
+        log.info("Dry run: clip %d would be posted to %s", clip["id"], row["platform"])
+        return
+    if settings.publishing.mode != "live":
+        raise PermanentError("Live publishing was switched off after this clip was approved")
+    if publisher.missing():
+        raise PermanentError(publisher.missing())
+    _reserve_slot(db, settings, row)
+
+    def save(state: dict) -> None:
+        db.run("UPDATE publications SET remote_state=? WHERE id=?", json.dumps(state), publication_id)
+
+    try:
+        result = publisher.publish(post, json.loads(row["remote_state"]), save)
+    except NeedsReview as exc:
+        db.run("UPDATE publications SET status='needs_review', error=? WHERE id=?", str(exc), publication_id)
+        raise
+    db.run(
+        "UPDATE publications SET status='published', remote_id=?, remote_url=?, published_at=?, remote_state='{}',"
+        " error=NULL WHERE id=?",
+        result.remote_id,
+        result.url,
+        time.time(),
+        publication_id,
+    )
+    db.event(f"clip:{clip['id']}", f"Published on {row['platform']}: {result.url or result.remote_id}")
+
+
+def failed(db: Database, publication_id: int, message: str) -> None:
+    db.run(
+        "UPDATE publications SET status='failed', error=? WHERE id=? AND status IN ('approved','uploading')",
+        message,
+        publication_id,
+    )

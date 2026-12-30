@@ -11,29 +11,52 @@ VID = "abcdefghijk"
 URL = f"https://www.youtube.com/watch?v={VID}"
 
 
-@pytest.mark.parametrize("url", [
-    URL, f"youtu.be/{VID}?t=3", f"https://m.youtube.com/shorts/{VID}", f"https://youtube.com/live/{VID}?x=1",
-    f"https://www.youtube.com/watch?list=PL1&v={VID}",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        URL,
+        f"youtu.be/{VID}?t=3",
+        f"https://m.youtube.com/shorts/{VID}",
+        f"https://youtube.com/live/{VID}?x=1",
+        f"https://www.youtube.com/watch?list=PL1&v={VID}",
+    ],
+)
 def test_video_links(url):
     assert ingest.parse_video_id(url) == VID
 
 
-@pytest.mark.parametrize("url", [
-    "", "https://example.com/watch?v=abcdefghijk", f"https://youtube.com.evil.com/watch?v={VID}", "file:///etc/passwd",
-    "https://www.youtube.com/@someone", "https://www.youtube.com/watch?v=short", "--exec=rm",
-    f"https://evil.com@evil.com/youtu.be/{VID}", "https://www.youtube.com/playlist?list=PL1",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",
+        "https://example.com/watch?v=abcdefghijk",
+        f"https://youtube.com.evil.com/watch?v={VID}",
+        "file:///etc/passwd",
+        "https://www.youtube.com/@someone",
+        "https://www.youtube.com/watch?v=short",
+        "--exec=rm",
+        f"https://evil.com@evil.com/youtu.be/{VID}",
+        "https://www.youtube.com/playlist?list=PL1",
+    ],
+)
 def test_other_links_are_refused(url):
     with pytest.raises(PermanentError):
         ingest.parse_video_id(url)
 
 
-@pytest.mark.parametrize("kind,kw", [
-    ("own_channel", {}), ("permission", {}), ("creative_commons", {}), ("public_domain", {"channel_id": CHANNEL}),
-    ("own_channel", {"channel_id": "@handle"}), ("own_file", {"video_id": VID}), ("nonsense", {}),
-    ("permission", {"video_id": VID, "watch": True}),
-])
+@pytest.mark.parametrize(
+    "kind,kw",
+    [
+        ("own_channel", {}),
+        ("permission", {}),
+        ("creative_commons", {}),
+        ("public_domain", {"channel_id": CHANNEL}),
+        ("own_channel", {"channel_id": "@handle"}),
+        ("own_file", {"video_id": VID}),
+        ("nonsense", {}),
+        ("permission", {"video_id": VID, "watch": True}),
+    ],
+)
 def test_incomplete_authorizations_are_refused(db, kind, kw):
     with pytest.raises(PermanentError):
         rights.add_authorization(db, kind, "Holder", "Long enough evidence", **kw)
@@ -51,9 +74,12 @@ def test_channel_and_licence_checks(db, channel_auth):
     for other in ("UC" + "b" * 22, None):
         with pytest.raises(RightsError):
             rights.check_youtube(auth, video_id=VID, channel_id=other, license_name=None)
-    cc = rights.get_active(db, rights.add_authorization(db, "creative_commons", "X", "CC BY on YouTube", video_id=VID))
-    rights.check_youtube(cc, video_id=VID, channel_id=None,
-                         license_name="Creative Commons Attribution license (reuse allowed)")
+    cc = rights.get_active(
+        db, rights.add_authorization(db, "creative_commons", "X", "CC BY on YouTube", video_id=VID)
+    )
+    rights.check_youtube(
+        cc, video_id=VID, channel_id=None, license_name="Creative Commons Attribution license (reuse allowed)"
+    )
     with pytest.raises(RightsError):
         rights.check_youtube(cc, video_id=VID, channel_id=None, license_name=None)
 
@@ -61,8 +87,17 @@ def test_channel_and_licence_checks(db, channel_auth):
 @pytest.fixture
 def youtube(monkeypatch, settings, video):
     """Stands in for yt-dlp and records whether video data was requested."""
-    state = {"downloads": 0, "info": {"id": VID, "channel_id": CHANNEL, "channel": "Mine", "title": "T",
-                                      "duration": 20, "license": None}}
+    state = {
+        "downloads": 0,
+        "info": {
+            "id": VID,
+            "channel_id": CHANNEL,
+            "channel": "Mine",
+            "title": "T",
+            "duration": 20,
+            "license": None,
+        },
+    }
 
     def fake(url, options, download):
         assert url == URL
@@ -86,10 +121,16 @@ def test_youtube_ingest_is_idempotent(db, settings, channel_auth, youtube):
     assert exc.value.existing_id == source
 
 
-@pytest.mark.parametrize("change,error", [
-    ({"channel_id": "UC" + "z" * 22}, RightsError), ({"id": "zzzzzzzzzzz"}, PermanentError),
-    ({"is_live": True}, RetryLater), ({"duration": 10**6}, PermanentError), ({"duration": 5}, PermanentError),
-])
+@pytest.mark.parametrize(
+    "change,error",
+    [
+        ({"channel_id": "UC" + "z" * 22}, RightsError),
+        ({"id": "zzzzzzzzzzz"}, PermanentError),
+        ({"is_live": True}, RetryLater),
+        ({"duration": 10**6}, PermanentError),
+        ({"duration": 5}, PermanentError),
+    ],
+)
 def test_refused_before_any_download(db, settings, channel_auth, youtube, change, error):
     youtube["info"] |= change
     source = ingest.add_youtube(db, URL, channel_auth)
@@ -106,12 +147,15 @@ def test_revoked_authorization_stops_ingest(db, settings, channel_auth, youtube)
     assert youtube["downloads"] == 0
 
 
-@pytest.mark.parametrize("message,error", [
-    ("<urlopen error [Errno -3] Temporary failure in name resolution>", RetryLater),
-    ("Unable to connect to proxy: Tunnel connection failed: 403 Forbidden", RetryLater),
-    ("[youtube] x: Private video. Sign in", PermanentError),
-    ("something odd", ClipAgentError),
-])
+@pytest.mark.parametrize(
+    "message,error",
+    [
+        ("<urlopen error [Errno -3] Temporary failure in name resolution>", RetryLater),
+        ("Unable to connect to proxy: Tunnel connection failed: 403 Forbidden", RetryLater),
+        ("[youtube] x: Private video. Sign in", PermanentError),
+        ("something odd", ClipAgentError),
+    ],
+)
 def test_download_errors_are_classified(monkeypatch, message, error):
     import yt_dlp
 
@@ -145,9 +189,13 @@ def test_file_problems(db, settings, file_auth, channel_auth, tmp_path, video):
 
 
 def feed(channel, ids):
-    entries = "".join(f"<entry><yt:videoId>{i}</yt:videoId><yt:channelId>{channel}</yt:channelId></entry>" for i in ids)
-    return (f'<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">'
-            f"{entries}</feed>").encode()
+    entries = "".join(
+        f"<entry><yt:videoId>{i}</yt:videoId><yt:channelId>{channel}</yt:channelId></entry>" for i in ids
+    )
+    return (
+        f'<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">'
+        f"{entries}</feed>"
+    ).encode()
 
 
 def test_discovery(db, settings, channel_auth, monkeypatch):
@@ -169,9 +217,11 @@ def test_discovery(db, settings, channel_auth, monkeypatch):
 
 def test_probe_rotation(tmp_path, video):
     import subprocess
+
     out = tmp_path / "rot.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-display_rotation", "90", "-i", str(video), "-c", "copy", str(out)],
-                   check=True)
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-display_rotation", "90", "-i", str(video), "-c", "copy", str(out)], check=True
+    )
     info = media.probe(out)
     assert (info.width, info.height, info.has_audio) == (360, 640, True)
 

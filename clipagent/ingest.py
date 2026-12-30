@@ -98,8 +98,15 @@ def add_file(db: Database, settings: Settings, path: Path, authorization_id: int
             source_id = con.execute(
                 "INSERT INTO sources (kind, external_id, title, authorization_id, path, sha256, duration,"
                 " created_at) VALUES ('file',?,?,?,?,?,?,?)",
-                (f"file:{digest}", title.strip() or path.stem, authorization_id, str(target), digest,
-                 info.duration, time.time()),
+                (
+                    f"file:{digest}",
+                    title.strip() or path.stem,
+                    authorization_id,
+                    str(target),
+                    digest,
+                    info.duration,
+                    time.time(),
+                ),
             ).lastrowid
             enqueue(con, "ingest", source_id)
     except sqlite3.IntegrityError as exc:
@@ -117,8 +124,14 @@ def _check_duration(duration: float, settings: Settings) -> None:
 def _call_ytdlp(url: str, options: dict, download: bool) -> dict:
     import yt_dlp
 
-    base = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True,
-            "socket_timeout": 30, "logger": logging.getLogger("clipagent.ytdlp")}
+    base = {
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "noplaylist": True,
+        "socket_timeout": 30,
+        "logger": logging.getLogger("clipagent.ytdlp"),
+    }
     try:
         with yt_dlp.YoutubeDL(base | options) as ydl:
             return ydl.extract_info(url, download=download)
@@ -150,27 +163,40 @@ def ingest_source(db: Database, settings: Settings, source_id: int) -> None:
     info = _call_ytdlp(source["url"], {}, download=False)
     if info.get("id") != video_id:
         raise PermanentError("YouTube returned a different video than the one requested")
-    rights.check_youtube(auth, video_id=video_id, channel_id=info.get("channel_id"),
-                         license_name=info.get("license"))
+    rights.check_youtube(
+        auth, video_id=video_id, channel_id=info.get("channel_id"), license_name=info.get("license")
+    )
     if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
         raise RetryLater("The stream has not finished yet", 3600)
     _check_duration(float(info.get("duration") or 0), settings)
-    db.run("UPDATE sources SET title=?, channel_id=?, channel_name=?, license=? WHERE id=?",
-           info.get("title") or video_id, info.get("channel_id"), info.get("channel") or info.get("uploader"),
-           info.get("license"), source_id)
+    db.run(
+        "UPDATE sources SET title=?, channel_id=?, channel_name=?, license=? WHERE id=?",
+        info.get("title") or video_id,
+        info.get("channel_id"),
+        info.get("channel") or info.get("uploader"),
+        info.get("license"),
+        source_id,
+    )
 
     settings.ensure_dirs()
     height = settings.ingest.max_height
-    _call_ytdlp(source["url"], {
-        "format": f"bv*[height<={height}]+ba/b[height<={height}]/bv*+ba/b",
-        "merge_output_format": "mp4",
-        "outtmpl": {"default": str(settings.sources_dir / "yt_%(id)s.%(ext)s").replace("\\", "/")},
-        "continuedl": True, "retries": 5, "fragment_retries": 5,
-    }, download=True)
+    _call_ytdlp(
+        source["url"],
+        {
+            "format": f"bv*[height<={height}]+ba/b[height<={height}]/bv*+ba/b",
+            "merge_output_format": "mp4",
+            "outtmpl": {"default": str(settings.sources_dir / "yt_%(id)s.%(ext)s").replace("\\", "/")},
+            "continuedl": True,
+            "retries": 5,
+            "fragment_retries": 5,
+        },
+        download=True,
+    )
     path = settings.sources_dir / f"yt_{video_id}.mp4"
     if not path.exists():
-        finished = [p for p in settings.sources_dir.glob(f"yt_{video_id}.*")
-                    if p.suffix in (".mkv", ".webm", ".mov")]
+        finished = [
+            p for p in settings.sources_dir.glob(f"yt_{video_id}.*") if p.suffix in (".mkv", ".webm", ".mov")
+        ]
         if not finished:
             raise ClipAgentError("The download finished without producing a video file")
         path = finished[0]
@@ -179,8 +205,13 @@ def ingest_source(db: Database, settings: Settings, source_id: int) -> None:
     twin = db.one("SELECT id FROM sources WHERE sha256=? AND id<>?", digest, source_id)
     if twin:
         raise DuplicateError(f"Identical to source {twin['id']}", twin["id"])
-    db.run("UPDATE sources SET path=?, sha256=?, duration=? WHERE id=?",
-           str(path), digest, media_info.duration, source_id)
+    db.run(
+        "UPDATE sources SET path=?, sha256=?, duration=? WHERE id=?",
+        str(path),
+        digest,
+        media_info.duration,
+        source_id,
+    )
 
 
 _NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
@@ -192,8 +223,9 @@ def discover_channel(db: Database, settings: Settings, authorization_id: int) ->
     if not auth["watch"] or not auth["channel_id"]:
         return []
     try:
-        response = requests.get("https://www.youtube.com/feeds/videos.xml",
-                                params={"channel_id": auth["channel_id"]}, timeout=30)
+        response = requests.get(
+            "https://www.youtube.com/feeds/videos.xml", params={"channel_id": auth["channel_id"]}, timeout=30
+        )
         response.raise_for_status()
     except requests.RequestException as exc:
         if isinstance(exc, requests.HTTPError) and exc.response.status_code == 404:

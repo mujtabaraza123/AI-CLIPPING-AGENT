@@ -9,11 +9,16 @@ from clipagent.config import RenderSettings
 from clipagent.transcribe import Word
 
 FAST = RenderSettings(preset="ultrafast")
-WORDS = [Word(5 + i * 0.4, 5.35 + i * 0.4, t) for i, t in enumerate("This is a {\\b0}test of the captions. Next one here".split())]
+WORDS = [
+    Word(5 + i * 0.4, 5.35 + i * 0.4, t)
+    for i, t in enumerate("This is a {\\b0}test of the captions. Next one here".split())
+]
 
 
 def test_clip_words_are_relative():
-    out = captions.clip_words([Word(1, 2, "a"), Word(9.8, 10.4, "b"), Word(12, 13, "c"), Word(19.9, 20.8, "d")], 10, 20)
+    out = captions.clip_words(
+        [Word(1, 2, "a"), Word(9.8, 10.4, "b"), Word(12, 13, "c"), Word(19.9, 20.8, "d")], 10, 20
+    )
     assert [(w.start, round(w.end, 2), w.text) for w in out] == [(0.0, 0.4, "b"), (2, 3, "c")]
 
 
@@ -56,20 +61,47 @@ def luma(path, at):
     return media.sample_frames(path, at, 0.5, 1, 108, 192)[0].astype(int)
 
 
-@pytest.mark.parametrize("size,audio,layout,expected", [
-    ("640x360", True, "auto", "blur"), ("640x360", True, "crop", "crop"), ("640x360", False, "blur", "blur"),
-    ("360x640", True, "auto", "crop"), ("300x900", True, "crop", "blur"), ("641x361", True, "auto", "blur"),
-])
+@pytest.mark.parametrize(
+    "size,audio,layout,expected",
+    [
+        ("640x360", True, "auto", "blur"),
+        ("640x360", True, "crop", "crop"),
+        ("640x360", False, "blur", "blur"),
+        ("360x640", True, "auto", "crop"),
+        ("300x900", True, "crop", "blur"),
+        ("641x361", True, "auto", "blur"),
+    ],
+)
 def test_every_shape_becomes_vertical(tmp_path, size, audio, layout, expected):
     odd = size == "641x361"
     extra = ("-pix_fmt", "yuv444p") if odd else ()
     source = tmp_path / "it's, a [weird]; name.mkv"
     if odd:
-        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={size}:d=6", "-f", "lavfi", "-i", "sine=d=6",
-                        "-c:v", "ffv1", *extra, str(source)], check=True)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                f"testsrc2=s={size}:d=6",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=d=6",
+                "-c:v",
+                "ffv1",
+                *extra,
+                str(source),
+            ],
+            check=True,
+        )
     else:
         make_video(source, seconds=6, size=size, audio=audio)
-    result = render.render_clip(source, 1, 5, WORDS, tmp_path / "out" / "c.mp4", RenderSettings(preset="ultrafast", layout=layout), "Title")
+    result = render.render_clip(
+        source, 1, 5, WORDS, tmp_path / "out" / "c.mp4", RenderSettings(preset="ultrafast", layout=layout), "Title"
+    )
     info = media.probe(result.path)
     assert (info.width, info.height, info.has_audio, result.layout) == (1080, 1920, True, expected)
     assert info.duration == pytest.approx(4, abs=0.15)
@@ -79,14 +111,34 @@ def test_every_shape_becomes_vertical(tmp_path, size, audio, layout, expected):
 
 def test_captions_are_visible_only_while_spoken(tmp_path):
     source = tmp_path / "black.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=640x360:d=14", "-f", "lavfi", "-i", "anullsrc=d=14",
-                    "-c:v", "libx264", "-c:a", "aac", "-shortest", str(source)], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=black:s=640x360:d=14",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=d=14",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(source),
+        ],
+        check=True,
+    )
     result = render.render_clip(source, 0, 14, WORDS, tmp_path / "c.mp4", FAST, "The title")
-    assert luma(result.path, 1)[20:50].max() > 180          # title at the start
-    assert luma(result.path, 10)[20:50].max() < 40          # and gone later
-    assert luma(result.path, 6)[120:150].max() > 180        # caption while speaking
-    assert luma(result.path, 12)[100:].max() < 40           # nothing after the last word
-    assert luma(result.path, 6)[155:].max() < 40            # lower fifth stays free
+    assert luma(result.path, 1)[20:50].max() > 180  # title at the start
+    assert luma(result.path, 10)[20:50].max() < 40  # and gone later
+    assert luma(result.path, 6)[120:150].max() > 180  # caption while speaking
+    assert luma(result.path, 12)[100:].max() < 40  # nothing after the last word
+    assert luma(result.path, 6)[155:].max() < 40  # lower fifth stays free
 
 
 def test_failed_render_leaves_nothing_behind(tmp_path, monkeypatch, video):
@@ -104,8 +156,10 @@ def test_failed_render_leaves_nothing_behind(tmp_path, monkeypatch, video):
     assert list((tmp_path / "o").iterdir()) == []
 
 
-@pytest.mark.parametrize("positions,expected", [([0.75] * 16, 0.75), ([0.2, 0.8] * 8, None), ([None] * 16, None),
-                                                ([0.3] * 5 + [None] * 11, None)])
+@pytest.mark.parametrize(
+    "positions,expected",
+    [([0.75] * 16, 0.75), ([0.2, 0.8] * 8, None), ([None] * 16, None), ([0.3] * 5 + [None] * 11, None)],
+)
 def test_face_position_rules(monkeypatch, positions, expected):
     import cv2
 

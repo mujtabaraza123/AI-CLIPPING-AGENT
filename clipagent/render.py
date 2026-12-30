@@ -57,8 +57,9 @@ def find_face(video: Path, start: float, duration: float, info: media.MediaInfo)
     return center
 
 
-def choose_layout(video: Path, start: float, duration: float, info: media.MediaInfo,
-                  settings: RenderSettings) -> tuple[str, float]:
+def choose_layout(
+    video: Path, start: float, duration: float, info: media.MediaInfo, settings: RenderSettings
+) -> tuple[str, float]:
     """Return ("crop", horizontal centre) or ("blur", 0.5)."""
     target = settings.width / settings.height
     if info.width / info.height <= target * 1.1:
@@ -76,19 +77,30 @@ def _video_filter(layout: str, center: float, settings: RenderSettings, burn: bo
     square = "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1"
     tail = f"fps={settings.fps}" + (",ass=captions.ass" if burn else "") + ",format=yuv420p[v]"
     if layout == "crop":
-        return (f"[0:v:0]{square},scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
-                f"crop={w}:{h}:'min(max(iw*{center:.4f}-{w}/2,0),iw-{w})':(ih-{h})/2,setsar=1,{tail}")
+        return (
+            f"[0:v:0]{square},scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={w}:{h}:'min(max(iw*{center:.4f}-{w}/2,0),iw-{w})':(ih-{h})/2,setsar=1,{tail}"
+        )
     # The background is blurred at a quarter of the size: it looks the same and is much faster.
     sw, sh = w // 8 * 2, h // 8 * 2
-    return (f"[0:v:0]{square},split[a][b];"
-            f"[a]scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},boxblur=12:2,"
-            f"eq=brightness=-0.12,scale={w}:{h},setsar=1[bg];"
-            f"[b]scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1[fg];"
-            f"[bg][fg]overlay=(W-w)/2:(H-h)/2,{tail}")
+    return (
+        f"[0:v:0]{square},split[a][b];"
+        f"[a]scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},boxblur=12:2,"
+        f"eq=brightness=-0.12,scale={w}:{h},setsar=1[bg];"
+        f"[b]scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1[fg];"
+        f"[bg][fg]overlay=(W-w)/2:(H-h)/2,{tail}"
+    )
 
 
-def render_clip(source: Path, start: float, end: float, words: list[Word], target: Path,
-                settings: RenderSettings, title: str = "") -> RenderResult:
+def render_clip(
+    source: Path,
+    start: float,
+    end: float,
+    words: list[Word],
+    target: Path,
+    settings: RenderSettings,
+    title: str = "",
+) -> RenderResult:
     """Render to `target`. Files appear under their final names only when they are complete."""
     source, target = Path(source).resolve(), Path(target).resolve()
     info = media.probe(source)
@@ -111,19 +123,58 @@ def render_clip(source: Path, start: float, end: float, words: list[Word], targe
         else:  # both platforms handle a silent track better than a missing one
             args += ["-f", "lavfi", "-t", length, "-i", "anullsrc=r=48000:cl=stereo"]
             audio = "[1:a:0]anull[a_out]"
-        media.ffmpeg([
-            *args, "-filter_complex", f"{_video_filter(layout, center, settings, burn)};{audio}",
-            "-map", "[v]", "-map", "[a_out]", "-t", length, "-map_metadata", "-1",
-            "-c:v", "libx264", "-preset", settings.preset, "-crf", str(settings.crf), "-profile:v", "high",
-            "-maxrate", "12M", "-bufsize", "24M", "-g", str(settings.fps * 2),
-            "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-movflags", "+faststart", "out.mp4",
-        ], cwd=work, timeout=max(600, duration * 60))
+        media.ffmpeg(
+            [
+                *args,
+                "-filter_complex",
+                f"{_video_filter(layout, center, settings, burn)};{audio}",
+                "-map",
+                "[v]",
+                "-map",
+                "[a_out]",
+                "-t",
+                length,
+                "-map_metadata",
+                "-1",
+                "-c:v",
+                "libx264",
+                "-preset",
+                settings.preset,
+                "-crf",
+                str(settings.crf),
+                "-profile:v",
+                "high",
+                "-maxrate",
+                "12M",
+                "-bufsize",
+                "24M",
+                "-g",
+                str(settings.fps * 2),
+                "-c:a",
+                "aac",
+                "-b:a",
+                "160k",
+                "-ac",
+                "2",
+                "-movflags",
+                "+faststart",
+                "out.mp4",
+            ],
+            cwd=work,
+            timeout=max(600, duration * 60),
+        )
         result = media.probe(work / "out.mp4")
-        if (result.width, result.height) != (settings.width, settings.height) or not result.has_audio \
-                or abs(result.duration - duration) > 1:
+        if (
+            (result.width, result.height) != (settings.width, settings.height)
+            or not result.has_audio
+            or abs(result.duration - duration) > 1
+        ):
             raise ClipAgentError(f"The rendered file is not as expected: {result}")
-        media.ffmpeg(["-ss", f"{min(1.5, duration / 2):.2f}", "-i", "out.mp4", "-frames:v", "1", "-q:v", "3",
-                      "thumb.jpg"], cwd=work, timeout=120)
+        media.ffmpeg(
+            ["-ss", f"{min(1.5, duration / 2):.2f}", "-i", "out.mp4", "-frames:v", "1", "-q:v", "3", "thumb.jpg"],
+            cwd=work,
+            timeout=120,
+        )
         srt = None
         if spoken:
             srt = target.with_suffix(".srt")

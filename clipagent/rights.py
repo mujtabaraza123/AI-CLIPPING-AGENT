@@ -25,8 +25,17 @@ _CHANNEL = re.compile(r"UC[\w-]{22}")
 _VIDEO = re.compile(r"[\w-]{11}")
 
 
-def add_authorization(db: Database, kind: str, holder: str, evidence: str, *, channel_id: str = "",
-                      video_id: str = "", attribution: str = "", watch: bool = False) -> int:
+def add_authorization(
+    db: Database,
+    kind: str,
+    holder: str,
+    evidence: str,
+    *,
+    channel_id: str = "",
+    video_id: str = "",
+    attribution: str = "",
+    watch: bool = False,
+) -> int:
     holder, evidence, attribution = holder.strip(), evidence.strip(), attribution.strip()
     channel_id, video_id = channel_id.strip(), video_id.strip()
     if kind not in KINDS:
@@ -59,8 +68,14 @@ def add_authorization(db: Database, kind: str, holder: str, evidence: str, *, ch
 
 def revoke(db: Database, authorization_id: int) -> bool:
     """Withdraw an authorization. Its clips can no longer be rendered or published."""
-    return db.run("UPDATE authorizations SET revoked_at=?, watch=0 WHERE id=? AND revoked_at IS NULL",
-                  time.time(), authorization_id) == 1
+    return (
+        db.run(
+            "UPDATE authorizations SET revoked_at=?, watch=0 WHERE id=? AND revoked_at IS NULL",
+            time.time(),
+            authorization_id,
+        )
+        == 1
+    )
 
 
 def get_active(db: Database, authorization_id: int) -> Row:
@@ -91,8 +106,10 @@ def check_youtube(auth: Row, *, video_id: str, channel_id: str | None, license_n
     if auth["video_id"] and auth["video_id"] != video_id:
         raise RightsError(f"Authorization {auth['id']} covers video {auth['video_id']}, not {video_id}")
     if auth["channel_id"] and auth["channel_id"] != channel_id:
-        raise RightsError(f"Authorization {auth['id']} covers channel {auth['channel_id']},"
-                          f" but this video belongs to {channel_id or 'an unknown channel'}")
+        raise RightsError(
+            f"Authorization {auth['id']} covers channel {auth['channel_id']},"
+            f" but this video belongs to {channel_id or 'an unknown channel'}"
+        )
     if auth["kind"] == "creative_commons" and "creative commons" not in (license_name or "").lower():
         raise RightsError("YouTube does not mark this video as Creative Commons")
 
@@ -102,8 +119,10 @@ def credit_line(auth: Row, source: Row) -> str:
     if auth["attribution"]:
         return auth["attribution"]
     if auth["kind"] == "creative_commons":
-        return (f'Original: "{source["title"]}" by {source["channel_name"] or auth["holder"]}, {source["url"]}.'
-                " Used under the Creative Commons Attribution licence; shortened and reformatted.")
+        return (
+            f'Original: "{source["title"]}" by {source["channel_name"] or auth["holder"]}, {source["url"]}.'
+            " Used under the Creative Commons Attribution licence; shortened and reformatted."
+        )
     if auth["kind"] == "permission":
         return f"Used with permission of {auth['holder']}."
     return ""

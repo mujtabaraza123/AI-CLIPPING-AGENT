@@ -1,0 +1,348 @@
+"""Command line interface. Run `clipagent --help`."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import signal
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from . import __version__, ingest, media, rights
+from .config import Settings, load_settings
+from .db import Database
+from .errors import ClipAgentError, PermanentError
+from .jobs import JobQueue
+from .logs import setup_logging
+from .pipeline import Pipeline
+from .publish import service
+
+
+def _table(rows, columns: list[str]) -> None:
+    if not rows:
+        print("Nothing here yet.")
+        return
+    cells = [[str(row[c] if row[c] is not None else "")[:60] for c in columns] for row in rows]
+    widths = [max(len(c), *(len(r[i]) for r in cells)) for i, c in enumerate(columns)]
+    for line in [columns, ["-" * w for w in widths], *cells]:
+        print("  ".join(value.ljust(width) for value, width in zip(line, widths, strict=True)).rstrip())
+
+
+def cmd_doctor(args, db: Database, settings: Settings) -> int:
+    """Check that everything needed is installed."""
+    problems = 0
+
+    def report(name: str, problem: str | None, required: bool = True) -> None:
+        nonlocal problems
+        problems += bool(problem and required)
+        print(
+            f"[{'ok' if not problem else 'MISSING' if required else 'optional'}] {name}"
+            + (f": {problem}" if problem else "")
+        )
+
+    try:
+        media.require_ffmpeg()
+        filters = media.run(["ffmpeg", "-hide_banner", "-filters"]).stdout.decode(errors="replace")
+        encoders = media.run(["ffmpeg", "-hide_banner", "-encoders"]).stdout.decode(errors="replace")
+        lacking = [
+            n
+            for n, where in ((" ass ", filters), (" loudnorm ", filters), ("libx264", encoders))
+            if n not in where
+        ]
+        report("FFmpeg", f"built without {', '.join(n.strip() for n in lacking)}" if lacking else None)
+    except ClipAgentError as exc:
+        report("FFmpeg", str(exc))
+    for module, name, required in (
+        ("yt_dlp", "yt-dlp", True),
+        ("faster_whisper", "faster-whisper", False),
+        ("pocketsphinx", "PocketSphinx", False),
+        ("streamlit", "Streamlit", True),
+    ):
+        try:
+            __import__(module)
+            report(name, None)
+        except ImportError as exc:
+            report(name, str(exc), required)
+    report(
+        "Deno (yt-dlp needs it for some YouTube videos)",
+        None if shutil.which("deno") else "install it for free from https://deno.com",
+        False,
+    )
+    for platform in service.PLATFORMS:
+        report(f"{platform} connection", service.make_publisher(platform, settings).missing(), False)
+    print(f"Data folder: {settings.home}\nPublishing mode: {settings.publishing.mode}")
+    return 1 if problems else 0
+
+
+def cmd_authorize(args, db: Database, settings: Settings) -> int:
+    number = rights.add_authorization(
+        db,
+        args.kind,
+        args.holder,
+        args.evidence,
+        channel_id=args.channel or "",
+        video_id=args.video or "",
+        attribution=args.credit or "",
+        watch=args.watch,
+    )
+    print(f"Authorization {number} saved.")
+    return 0
+
+
+def cmd_authorizations(args, db: Database, settings: Settings) -> int:
+    _table(
+        db.all(
+            "SELECT id, kind, holder, COALESCE(video_id, channel_id) AS covers, watch,"
+            " CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'revoked' END AS state FROM authorizations"
+        ),
+        ["id", "kind", "holder", "covers", "watch", "state"],
+    )
+    return 0
+
+
+def cmd_revoke(args, db: Database, settings: Settings) -> int:
+    if not rights.revoke(db, args.id):
+        raise PermanentError(f"There is no active authorization {args.id}")
+    print(f"Authorization {args.id} revoked. Its clips can no longer be rendered or published.")
+    return 0
+
+
+def cmd_add(args, db: Database, settings: Settings) -> int:
+    if Path(args.source).is_file():
+        number = ingest.add_file(db, settings, Path(args.source), args.auth, args.title or "")
+    else:
+        try:
+            number = ingest.add_youtube(db, args.source, args.auth)
+        except PermanentError as exc:
+            if "Not a YouTube" in str(exc):
+                raise PermanentError(f"{args.source!r} is neither a file nor a YouTube video link") from exc
+            raise
+    print(f"Source {number} queued. The worker will process it.")
+    return 0
+
+
+def cmd_status(args, db: Database, settings: Settings) -> int:
+    print("Sources")
+    _table(
+        db.all("SELECT id, title, status, error FROM sources ORDER BY id DESC LIMIT 20"),
+        ["id", "title", "status", "error"],
+    )
+    print("\nOpen or failed jobs")
+    _table(
+        db.all(
+            "SELECT id, kind, target_id, status, attempts, error FROM jobs"
+            " WHERE status IN ('queued','running','failed') ORDER BY id DESC LIMIT 20"
+        ),
+        ["id", "kind", "target_id", "status", "attempts", "error"],
+    )
+    print("\nPosts")
+    _table(
+        db.all(
+            "SELECT id, clip_id, platform, mode, status, remote_url, error FROM publications"
+            " ORDER BY id DESC LIMIT 20"
+        ),
+        ["id", "clip_id", "platform", "mode", "status", "remote_url", "error"],
+    )
+    return 0
+
+
+def cmd_clips(args, db: Database, settings: Settings) -> int:
+    _table(
+        db.all(
+            "SELECT id, source_id, ROUND(end-start) AS seconds, ROUND(score,2) AS score, category, status,"
+            " title, path FROM clips ORDER BY id DESC LIMIT 100"
+        ),
+        ["id", "source_id", "seconds", "score", "category", "status", "title", "path"],
+    )
+    return 0
+
+
+def cmd_approve(args, db: Database, settings: Settings) -> int:
+    when = None
+    if args.at:
+        try:
+            when = datetime.fromisoformat(args.at).timestamp()
+        except ValueError as exc:
+            raise PermanentError("Write the time like 2027-01-31T18:30") from exc
+    if settings.publishing.mode == "live" and not args.yes:
+        clip = db.one("SELECT title FROM clips WHERE id=?", args.clip)
+        print(f"This will really post clip {args.clip} ({clip['title'] if clip else '?'}) on {args.platform}.")
+        if not sys.stdin.isatty() or input("Type yes to continue: ").strip().lower() != "yes":
+            print("Nothing was approved.")
+            return 1
+    number = service.approve(db, settings, args.clip, args.platform, privacy=args.privacy, scheduled_at=when)
+    print(f"Post {number} approved ({settings.publishing.mode}).")
+    return 0
+
+
+def cmd_reject(args, db: Database, settings: Settings) -> int:
+    service.reject(db, args.clip)
+    print(f"Clip {args.clip} rejected.")
+    return 0
+
+
+def cmd_cancel(args, db: Database, settings: Settings) -> int:
+    if not service.cancel(db, args.post):
+        raise PermanentError("Only an approved post whose upload has not started can be cancelled")
+    print(f"Post {args.post} cancelled.")
+    return 0
+
+
+def cmd_resolve(args, db: Database, settings: Settings) -> int:
+    if not service.resolve(db, args.post, args.outcome == "online", args.url or ""):
+        raise PermanentError(f"Post {args.post} is not waiting for a review")
+    print("Saved.")
+    return 0
+
+
+def cmd_retry(args, db: Database, settings: Settings) -> int:
+    if not JobQueue(db).retry(args.job):
+        raise PermanentError("Only failed jobs can be retried, and a failed post needs a new approval instead")
+    print(f"Job {args.job} queued again.")
+    return 0
+
+
+def cmd_connect(args, db: Database, settings: Settings) -> int:
+    from .publish.youtube import YouTubePublisher
+
+    if args.platform == "youtube":
+        YouTubePublisher(settings).connect()
+        print("YouTube connected. The connection is stored only on this computer.")
+        return 0
+    problem = service.make_publisher("instagram", settings).missing()
+    print(problem or "Instagram credentials found.")
+    return 1 if problem else 0
+
+
+def cmd_worker(args, db: Database, settings: Settings) -> int:
+    pipeline = Pipeline(db, settings)
+    worker = pipeline.worker()
+    for name in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(name, lambda *_: worker.stop.set())
+    if getattr(args, "once", False):
+        pipeline.schedule_discovery()
+        print(f"Processed {worker.drain()} jobs.")
+    else:
+        worker.run_forever(tick=pipeline.schedule_discovery)
+    return 0
+
+
+def _dashboard_command(port: int) -> list[str]:
+    # Bound to this computer only: the dashboard has no login and can approve posts.
+    return [
+        sys.executable,
+        "-m",
+        "streamlit",
+        "run",
+        str(Path(__file__).with_name("dashboard.py")),
+        "--server.address",
+        "127.0.0.1",
+        "--server.port",
+        str(port),
+        "--server.maxUploadSize",
+        "4000",
+        "--browser.gatherUsageStats",
+        "false",
+    ]
+
+
+def _child_environment(args) -> dict[str, str]:
+    env = dict(os.environ)
+    if args.config:
+        env["CLIPAGENT_CONFIG"] = str(Path(args.config).resolve())
+    return env
+
+
+def cmd_dashboard(args, db: Database, settings: Settings) -> int:
+    return subprocess.call(_dashboard_command(args.port), env=_child_environment(args))
+
+
+def cmd_start(args, db: Database, settings: Settings) -> int:
+    dashboard = subprocess.Popen(_dashboard_command(args.port), env=_child_environment(args))
+    print(f"Dashboard: http://localhost:{args.port}  (Ctrl+C stops everything)")
+    try:
+        return cmd_worker(args, db, settings)
+    finally:
+        dashboard.terminate()
+        try:
+            dashboard.wait(10)
+        except subprocess.TimeoutExpired:
+            dashboard.kill()
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="clipagent", description="Turn authorized videos into vertical clips.")
+    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("--config", help="settings file (default: config.toml)")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+    def add(name: str, function, text: str) -> argparse.ArgumentParser:
+        sub = commands.add_parser(name, help=text, description=text)
+        sub.set_defaults(function=function)
+        return sub
+
+    add("doctor", cmd_doctor, "check the installation")
+    p = add("authorize", cmd_authorize, "record the right to reuse a channel, a video or your own files")
+    p.add_argument("kind", choices=list(rights.KINDS))
+    p.add_argument("--holder", required=True, help="who owns the material")
+    p.add_argument("--evidence", required=True, help="why you may use it, and where the proof is kept")
+    p.add_argument("--channel", help="channel ID (starts with UC)")
+    p.add_argument("--video", help="video ID (11 characters)")
+    p.add_argument("--credit", help="credit line added to every post")
+    p.add_argument("--watch", action="store_true", help="process new videos of this channel automatically")
+    add("authorizations", cmd_authorizations, "list authorizations")
+    p = add("revoke", cmd_revoke, "withdraw an authorization")
+    p.add_argument("id", type=int)
+    p = add("add", cmd_add, "add a YouTube link or a local video file")
+    p.add_argument("source")
+    p.add_argument("--auth", type=int, required=True, help="authorization that covers it")
+    p.add_argument("--title")
+    add("status", cmd_status, "show sources, jobs and posts")
+    add("clips", cmd_clips, "list clips")
+    p = add("approve", cmd_approve, "approve one clip for one platform")
+    p.add_argument("clip", type=int)
+    p.add_argument("platform", choices=service.PLATFORMS)
+    p.add_argument("--privacy", choices=["private", "unlisted", "public"], help="YouTube only")
+    p.add_argument("--at", help="local time to post, for example 2027-01-31T18:30")
+    p.add_argument("--yes", action="store_true", help="do not ask for confirmation in live mode")
+    p = add("reject", cmd_reject, "discard a clip")
+    p.add_argument("clip", type=int)
+    p = add("cancel", cmd_cancel, "withdraw an approval before its upload starts")
+    p.add_argument("post", type=int)
+    p = add("resolve", cmd_resolve, "settle a post marked needs_review after checking the platform")
+    p.add_argument("post", type=int)
+    p.add_argument("outcome", choices=["online", "not-online"])
+    p.add_argument("--url")
+    p = add("retry", cmd_retry, "run a failed job again")
+    p.add_argument("job", type=int)
+    p = add("connect", cmd_connect, "connect YouTube, or check the Instagram credentials")
+    p.add_argument("platform", choices=service.PLATFORMS)
+    p = add("worker", cmd_worker, "process jobs until stopped")
+    p.add_argument("--once", action="store_true", help="stop when no job is ready")
+    for name, function, text in (
+        ("dashboard", cmd_dashboard, "open the dashboard"),
+        ("start", cmd_start, "run the worker and the dashboard together"),
+    ):
+        p = add(name, function, text)
+        p.add_argument("--port", type=int, default=8501)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        settings = load_settings(args.config)
+        settings.ensure_dirs()
+        setup_logging(settings.logs_dir, args.verbose)
+        return args.function(args, Database(settings.db_path), settings)
+    except ClipAgentError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

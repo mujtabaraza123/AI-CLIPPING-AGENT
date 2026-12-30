@@ -28,24 +28,33 @@ def test_defaults_are_safe(tmp_path, monkeypatch):
     assert s.publishing.mode == "dry_run" and s.publishing.youtube_privacy == "private"
 
 
-@pytest.mark.parametrize("text,match", [
-    ("nope = 1", "Unknown setting"),
-    ("[render]\nlayout = 'x'", "render.layout"),
-    ("[render]\ncrf = 'x'", "must be a int"),
-    ("[highlights]\nmin_seconds = 90", "min_seconds"),
-    ("[publishing", "not valid TOML"),
-])
+@pytest.mark.parametrize(
+    "text,match",
+    [
+        ("nope = 1", "Unknown setting"),
+        ("[render]\nlayout = 'x'", "render.layout"),
+        ("[render]\ncrf = 'x'", "must be a int"),
+        ("[highlights]\nmin_seconds = 90", "min_seconds"),
+        ("[publishing", "not valid TOML"),
+    ],
+)
 def test_bad_config_is_rejected(tmp_path, text, match):
     (tmp_path / "c.toml").write_text(text)
     with pytest.raises(PermanentError, match=match):
         load_settings(tmp_path / "c.toml")
 
 
-@pytest.mark.parametrize("secret", [
-    "access_token=abc123secret", '"refresh_token": "abc123secret"', "Authorization: Bearer abc123secret",
-    "Authorization: OAuth abc123secret", "https://x/upload?a=1&upload_id=abc123secret&b=2",
-    "GOCSPX-abc123secret",
-])
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "access_token=abc123secret",
+        '"refresh_token": "abc123secret"',
+        "Authorization: Bearer abc123secret",
+        "Authorization: OAuth abc123secret",
+        "https://x/upload?a=1&upload_id=abc123secret&b=2",
+        "GOCSPX-abc123secret",
+    ],
+)
 def test_secrets_are_redacted(secret):
     assert "abc123secret" not in redact(f"before {secret} after")
 

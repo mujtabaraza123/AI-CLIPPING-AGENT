@@ -57,16 +57,24 @@ def _ratio(value: str | None) -> float:
 
 def probe(path: Path) -> MediaInfo:
     try:
-        out = run(["ffprobe", "-v", "error", "-of", "json", "-show_format", "-show_streams",
-                   str(Path(path).resolve())], timeout=120)
+        out = run(
+            ["ffprobe", "-v", "error", "-of", "json", "-show_format", "-show_streams", str(Path(path).resolve())],
+            timeout=120,
+        )
     except ClipAgentError as exc:
         if isinstance(exc, PermanentError):
             raise
         raise PermanentError(f"Not a readable media file: {Path(path).name}") from exc
     data = json.loads(out.stdout)
     streams = data.get("streams", [])
-    video = next((s for s in streams if s.get("codec_type") == "video"
-                  and not s.get("disposition", {}).get("attached_pic")), None)
+    video = next(
+        (
+            s
+            for s in streams
+            if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")
+        ),
+        None,
+    )
     if video is None:
         raise PermanentError(f"{Path(path).name} has no video stream")
     try:
@@ -86,8 +94,20 @@ def probe(path: Path) -> MediaInfo:
 def extract_audio(video: Path, target: Path) -> Path:
     """Decode to mono 16 kHz PCM: the input format of both speech recognisers."""
     part = target.with_suffix(".part.wav")
-    ffmpeg(["-i", str(Path(video).resolve()), "-vn", "-ac", "1", "-ar", str(AUDIO_RATE),
-            "-c:a", "pcm_s16le", str(part.resolve())])
+    ffmpeg(
+        [
+            "-i",
+            str(Path(video).resolve()),
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            str(AUDIO_RATE),
+            "-c:a",
+            "pcm_s16le",
+            str(part.resolve()),
+        ]
+    )
     part.replace(target)
     return target
 
@@ -107,13 +127,32 @@ def loudness_curve(wav: Path, step: float = 0.1) -> np.ndarray:
     return 20 * np.log10(np.maximum(rms, 1e-4))
 
 
-def sample_frames(video: Path, start: float, duration: float, count: int, width: int, height: int,
-                  pixel_format: str = "gray") -> np.ndarray:
+def sample_frames(
+    video: Path, start: float, duration: float, count: int, width: int, height: int, pixel_format: str = "gray"
+) -> np.ndarray:
     """`count` evenly spaced frames, scaled to width x height, as a uint8 array."""
     channels = {"gray": 1, "bgr24": 3}[pixel_format]
-    out = ffmpeg(["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(Path(video).resolve()), "-an",
-                  "-vf", f"fps={count / duration:.6f},scale={width}:{height}", "-frames:v", str(count),
-                  "-f", "rawvideo", "-pix_fmt", pixel_format, "-"], timeout=600).stdout
+    out = ffmpeg(
+        [
+            "-ss",
+            f"{start:.3f}",
+            "-t",
+            f"{duration:.3f}",
+            "-i",
+            str(Path(video).resolve()),
+            "-an",
+            "-vf",
+            f"fps={count / duration:.6f},scale={width}:{height}",
+            "-frames:v",
+            str(count),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            pixel_format,
+            "-",
+        ],
+        timeout=600,
+    ).stdout
     size = width * height * channels
     frames = len(out) // size
     shape = (frames, height, width) if channels == 1 else (frames, height, width, channels)

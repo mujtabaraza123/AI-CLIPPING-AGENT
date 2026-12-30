@@ -1,0 +1,214 @@
+"""The whole path on real media: synthesized speech in, captioned vertical clips out."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+from conftest import CHANNEL, make_video
+from streamlit.testing.v1 import AppTest
+
+from clipagent import cli, ingest, media, rights, transcribe
+from clipagent.errors import PermanentError
+from clipagent.pipeline import Pipeline
+from clipagent.publish import service
+
+SPEECH = (
+    "Nobody tells you the truth about success. You will fail many times before you win. "
+    "I was afraid and I lost everything. But never stop believing in your dream, because it can change your life. "
+    "What if a computer could write the code for you. Imagine a robot that can learn. "
+    "It is changing everything about software and data and the internet today."
+)
+
+
+@pytest.fixture(scope="session")
+def talk(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("talk")
+    (folder / "speech.txt").write_text(SPEECH)
+    out = folder / "talk.mp4"
+    result = subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25", "-f", "lavfi", "-i", "flite=textfile=speech.txt:voice=slt",
+         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(out)],
+        cwd=folder, capture_output=True)
+    if result.returncode:
+        pytest.skip("this FFmpeg has no speech synthesizer")
+    return out
+
+
+@pytest.fixture
+def pipeline(db, settings, monkeypatch):
+    settings.render.width, settings.render.height = 270, 480  # test_render.py covers the full size
+    settings.highlights.clips_per_source = 2
+    def offline(name):
+        raise OSError("offline")
+
+    monkeypatch.setattr(transcribe, "_load_whisper", offline)
+    settings.transcribe.language = "en"
+    settings.highlights.min_seconds, settings.highlights.max_seconds = 8, 16
+    settings.highlights.min_score = 0.1
+    return Pipeline(db, settings)
+
+
+def test_speech_to_clips(db, settings, pipeline, file_auth, talk):
+    ingest.add_file(db, settings, talk, file_auth, "Test talk")
+    pipeline.worker().drain()
+    assert db.one("SELECT * FROM sources")["status"] == "ready"
+    assert db.one("SELECT * FROM transcripts")["backend"] == "pocketsphinx"
+    clips = db.all("SELECT * FROM clips WHERE status='rendered'")
+    assert clips
+    for clip in clips:
+        info = media.probe(Path(clip["path"]))
+        assert (info.width, info.height) == (270, 480)
+        assert Path(clip["srt"]).read_text().count("-->") >= 3 and Path(clip["thumbnail"]).exists()
+    assert not list(settings.work_dir.glob("audio_*"))
+
+    # Running every stage again changes nothing.
+    before = [tuple(r) for r in db.all("SELECT * FROM clips")]
+    pipeline.transcribe(1)
+    pipeline.worker().drain()
+    assert [tuple(r) for r in db.all("SELECT * FROM clips")] == before
+
+    # The same talk in another file is recognised by its words.
+    copy = settings.home / "reupload.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(talk), "-vf", "hflip,scale=480:270", "-c:v", "libx264", "-preset", "ultrafast", str(copy)], check=True)
+    ingest.add_file(db, settings, copy, file_auth)
+    pipeline.worker().drain()
+    again = db.all("SELECT * FROM clips WHERE source_id=2")
+    assert again and all(c["status"] == "duplicate" for c in again)
+
+    service.approve(db, settings, clips[0]["id"], "youtube")
+    pipeline.worker().drain()
+    assert db.one("SELECT * FROM publications")["status"] == "dry_run_ok"
+
+
+def test_subtitle_file_and_silent_video(db, settings, pipeline, file_auth, tmp_path):
+    subtitled = make_video(tmp_path / "a.mp4", seconds=24)
+    lines = SPEECH.replace(". ", ".|").split("|")
+    subtitled.with_suffix(".srt").write_text("\n\n".join(
+        f"{i}\n00:00:{i * 3:02},000 --> 00:00:{i * 3 + 3:02},000\n{t}" for i, t in enumerate(lines)))
+    silent = make_video(tmp_path / "b.mp4", seconds=15, audio=False, pattern="mandelbrot")
+    ingest.add_file(db, settings, subtitled, file_auth)
+    ingest.add_file(db, settings, silent, file_auth)
+    pipeline.worker().drain()
+    assert [r["backend"] for r in db.all("SELECT * FROM transcripts ORDER BY source_id")] == ["subtitles", "none"]
+    assert {r["source_id"] for r in db.all("SELECT * FROM clips WHERE status='rendered'")} == {1, 2}
+
+
+def test_failures_reach_the_source_and_clip(db, settings, pipeline, file_auth, video):
+    source = ingest.add_file(db, settings, video, file_auth)
+    rights.revoke(db, file_auth)
+    pipeline.worker().drain()
+    row = db.one("SELECT * FROM sources WHERE id=?", source)
+    assert row["status"] == "failed" and "revoked" in row["error"]
+
+
+def test_revoking_stops_rendering(db, settings, pipeline, file_auth, video):
+    ingest.add_file(db, settings, video, file_auth)
+    worker = pipeline.worker()
+    [worker.run_one() for _ in range(3)]
+    assert db.one("SELECT * FROM clips")["status"] == "proposed"
+    rights.revoke(db, file_auth)
+    worker.drain()
+    clip = db.one("SELECT * FROM clips")
+    assert clip["status"] == "failed" and clip["path"] is None
+
+
+def test_discovery_is_scheduled_once_per_period(db, pipeline, channel_auth):
+    pipeline.schedule_discovery()
+    pipeline.schedule_discovery()
+    assert len(db.all("SELECT * FROM jobs WHERE kind='discover'")) == 1
+    db.run("UPDATE jobs SET status='done', updated_at=0")
+    pipeline.schedule_discovery()
+    assert len(db.all("SELECT * FROM jobs WHERE kind='discover'")) == 2
+
+
+@pytest.fixture
+def home(settings, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CLIPAGENT_HOME", str(settings.home))
+    return tmp_path
+
+
+def test_command_line(db, home, settings, tmp_path, capsys, monkeypatch):
+    video = make_video(tmp_path / "silent.mp4", audio=False)
+    assert cli.main(["authorize", "own_file", "--holder", "Me", "--evidence", "I filmed it myself"]) == 0
+    assert cli.main(["add", str(video), "--auth", "1"]) == 0
+    assert cli.main(["worker", "--once"]) == 0
+    assert cli.main(["clips"]) == 0 and cli.main(["status"]) == 0 and cli.main(["authorizations"]) == 0
+    assert "rendered" in capsys.readouterr().out
+    assert cli.main(["approve", "1", "youtube"]) == 0
+    assert cli.main(["worker", "--once"]) == 0
+    assert db.one("SELECT * FROM publications")["status"] == "dry_run_ok"
+    assert cli.main(["add", str(video), "--auth", "1"]) == 2
+    assert cli.main(["add", "https://example.com", "--auth", "1"]) == 2
+    assert "neither a file nor a YouTube" in capsys.readouterr().err
+    (home / "config.toml").write_text("[publishing]\nmode = 'live'")
+    monkeypatch.setattr("sys.stdin", open("/dev/null"))
+    assert cli.main(["approve", "1", "youtube"]) == 1  # live mode needs a typed yes
+    assert db.one("SELECT * FROM publications")["mode"] == "dry_run"
+
+
+def dashboard():
+    app = AppTest.from_file(str(Path(cli.__file__).with_name("dashboard.py")), default_timeout=60).run()
+    assert not app.exception, app.exception
+    return app
+
+
+def press(app, label):
+    app = next(b for b in app.button if b.label == label).click().run()
+    assert not app.exception, app.exception
+    return app
+
+
+def test_dashboard_empty(db, home):
+    app = dashboard()
+    assert any("stopped" in w.value for w in app.warning)
+
+
+def test_dashboard_review_flow(db, home, settings, pipeline, file_auth, video):
+    ingest.add_file(db, settings, video, file_auth)
+    pipeline.worker().drain()
+    app = dashboard()
+    next(t for t in app.text_input if t.label == "Title" and t.value).set_value("Better title")
+    app = press(app, "Save texts")
+    assert db.one("SELECT * FROM clips")["title"] == "Better title"
+    app = press(app, "Approve (dry run)")
+    assert db.one("SELECT * FROM publications")["mode"] == "dry_run"
+    app = press(app, "Cancel")
+    assert db.one("SELECT * FROM publications")["status"] == "cancelled"
+    app = press(app, "Reject")
+    assert db.one("SELECT * FROM clips")["status"] == "rejected"
+    press(app, "Revoke")
+    with pytest.raises(PermanentError):
+        rights.check_source(db, 1)
+
+
+def test_dashboard_live_needs_confirmation(db, home, settings, pipeline, file_auth, video, monkeypatch):
+    ingest.add_file(db, settings, video, file_auth)
+    pipeline.worker().drain()
+    (home / "config.toml").write_text("[publishing]\nmode = 'live'")
+    monkeypatch.setattr("clipagent.publish.youtube.YouTubePublisher.missing", lambda self: None)
+    app = dashboard()
+    assert next(b for b in app.button if b.label == "Approve").disabled
+    next(c for c in app.checkbox if "really post" in c.label).check().run()
+    press(app, "Approve")
+    assert db.one("SELECT * FROM publications")["mode"] == "live"
+
+
+def test_dashboard_adds_authorization_and_video(db, home):
+    app = dashboard()
+    app.selectbox[0].set_value("own_channel").run()
+    values = {"Rights holder": "Me", "Channel ID": CHANNEL}
+    for field in app.text_input:
+        if field.label in values:
+            field.set_value(values[field.label])
+    app.text_area[0].set_value("This is my own channel")
+    app = press(app, "Save authorization")
+    assert not db.all("SELECT * FROM authorizations")
+    assert next(t for t in app.text_input if t.label == "Rights holder").value == "Me"  # nothing is lost
+    next(c for c in app.checkbox if "I confirm" in c.label).check()
+    app = press(app, "Save authorization")
+    assert db.one("SELECT * FROM authorizations")["channel_id"] == CHANNEL
+    assert next(t for t in app.text_input if t.label == "Rights holder").value == ""
+    next(t for t in app.text_input if t.label == "YouTube link").set_value("https://youtu.be/abcdefghijk")
+    press(app, "Add video")
+    assert db.one("SELECT * FROM sources")["external_id"] == "youtube:abcdefghijk"

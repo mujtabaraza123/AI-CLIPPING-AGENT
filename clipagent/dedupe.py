@@ -36,9 +36,10 @@ def tokens(text: str) -> list[str]:
 
 def text_similarity(a: str, b: str) -> float:
     """Shared three-word sequences as a fraction of the shorter text's."""
+
     def shingles(text: str) -> set[tuple[str, ...]]:
         words = tokens(text)
-        return {tuple(words[i:i + 3]) for i in range(len(words) - 2)}
+        return {tuple(words[i : i + 3]) for i in range(len(words) - 2)}
 
     first, second = shingles(a), shingles(b)
     if min(len(first), len(second)) < MIN_WORDS - 2:
@@ -69,8 +70,12 @@ def find_duplicate(clip: dict, others: Iterable) -> int | None:
                 return other["id"]
         if text_similarity(clip["text"], other["text"]) > TEXT_SIMILARITY:
             return other["id"]
-        if (wordless and other["source_id"] != clip["source_id"] and other["frame_hashes"]
-                and len(tokens(other["text"])) < MIN_WORDS
-                and frame_distance(clip["frame_hashes"], json.loads(other["frame_hashes"])) <= FRAME_DISTANCE):
+        if (
+            wordless
+            and other["source_id"] != clip["source_id"]
+            and other["frame_hashes"]
+            and len(tokens(other["text"])) < MIN_WORDS
+            and frame_distance(clip["frame_hashes"], json.loads(other["frame_hashes"])) <= FRAME_DISTANCE
+        ):
             return other["id"]
     return None

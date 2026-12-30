@@ -64,7 +64,7 @@ def parse_subtitles(text: str) -> list[Word]:
             continue
         parts = _CUE.search(lines[at]).groups()
         start, end = _seconds(*parts[:4]), _seconds(*parts[4:])
-        body = html.unescape(re.sub(r"<[^>]*>|\{\\[^}]*\}", "", " ".join(lines[at + 1:])))
+        body = html.unescape(re.sub(r"<[^>]*>|\{\\[^}]*\}", "", " ".join(lines[at + 1 :])))
         tokens = body.split()
         if not tokens or end <= start:
             continue
@@ -84,10 +84,19 @@ def _load_whisper(name: str):
 
 
 def _whisper(wav: Path, settings: TranscribeSettings, model) -> Transcript:
-    segments, info = model.transcribe(str(wav), language=settings.language or None, word_timestamps=True,
-                                      vad_filter=True, condition_on_previous_text=False)
-    words = [Word(round(w.start, 3), round(w.end, 3), w.word.strip(), round(w.probability, 3))
-             for segment in segments for w in segment.words or [] if w.word.strip()]
+    segments, info = model.transcribe(
+        str(wav),
+        language=settings.language or None,
+        word_timestamps=True,
+        vad_filter=True,
+        condition_on_previous_text=False,
+    )
+    words = [
+        Word(round(w.start, 3), round(w.end, 3), w.word.strip(), round(w.probability, 3))
+        for segment in segments
+        for w in segment.words or []
+        if w.word.strip()
+    ]
     return Transcript(f"whisper-{Path(settings.whisper_model).name}", info.language, words)
 
 
@@ -97,6 +106,7 @@ def _pocketsphinx(wav: Path) -> Transcript:
     words: list[Word] = []
     decoder = Decoder(samprate=16_000, loglevel="FATAL")
     with wave.open(str(wav)) as handle:
+
         class Raw:
             """Presents the WAV samples as the byte stream Segmenter expects."""
 
@@ -114,9 +124,14 @@ def _pocketsphinx(wav: Path) -> Transcript:
                 text = re.sub(r"\(\d+\)$", "", seg.word)
                 if text[:1] in "<[+":
                     continue
-                words.append(Word(round(speech.start_time + seg.start_frame / 100, 3),
-                                  round(speech.start_time + (seg.end_frame + 1) / 100, 3),
-                                  "I" + text[1:] if re.match(r"i('|$)", text) else text, 0.5))
+                words.append(
+                    Word(
+                        round(speech.start_time + seg.start_frame / 100, 3),
+                        round(speech.start_time + (seg.end_frame + 1) / 100, 3),
+                        "I" + text[1:] if re.match(r"i('|$)", text) else text,
+                        0.5,
+                    )
+                )
     return Transcript("pocketsphinx", "en", words)
 
 
@@ -143,7 +158,9 @@ def transcribe(wav: Path, settings: TranscribeSettings, sidecar: Path | None = N
             return _pocketsphinx(wav)
         raise RetryLater(
             f"The Whisper model {settings.whisper_model!r} is not downloaded yet and cannot be fetched now"
-            f" ({reason})", 900) from exc
+            f" ({reason})",
+            900,
+        ) from exc
     try:
         return _whisper(wav, settings, model)
     except Exception as exc:

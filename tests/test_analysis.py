@@ -33,8 +33,24 @@ def test_transcript_round_trip():
 def speech(tmp_path_factory):
     out = tmp_path_factory.mktemp("speech") / "s.wav"
     result = subprocess.run(
-        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "flite=text='you will fail many times before you win':voice=slt",
-         "-af", "adelay=2000,apad=pad_dur=1", "-ar", "16000", "-ac", "1", str(out)], capture_output=True)
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "flite=text='you will fail many times before you win':voice=slt",
+            "-af",
+            "adelay=2000,apad=pad_dur=1",
+            "-ar",
+            "16000",
+            "-ac",
+            "1",
+            str(out),
+        ],
+        capture_output=True,
+    )
     if result.returncode:
         pytest.skip("this FFmpeg has no speech synthesizer")
     return out
@@ -55,7 +71,11 @@ def test_offline_english_uses_real_pocketsphinx(monkeypatch, speech):
 
 def test_offline_other_language_waits(monkeypatch, tmp_path):
     monkeypatch.setattr(transcribe, "_load_whisper", offline)
-    for cfg in (TranscribeSettings(), TranscribeSettings(language="ur"), TranscribeSettings(backend="whisper", language="en")):
+    for cfg in (
+        TranscribeSettings(),
+        TranscribeSettings(language="ur"),
+        TranscribeSettings(backend="whisper", language="en"),
+    ):
         with pytest.raises(RetryLater):
             transcribe.transcribe(tmp_path / "x.wav", cfg)
     with pytest.raises(PermanentError):
@@ -71,8 +91,13 @@ def test_whisper_adapter(monkeypatch, tmp_path):
     class Model:
         def transcribe(self, path, **kw):
             assert kw["word_timestamps"] and kw["language"] is None
-            words = [SimpleNamespace(start=0.0, end=0.5, word=" Hi", probability=0.9), SimpleNamespace(start=1, end=1, word=" ", probability=1)]
-            return iter([SimpleNamespace(words=words), SimpleNamespace(words=None)]), SimpleNamespace(language="en")
+            words = [
+                SimpleNamespace(start=0.0, end=0.5, word=" Hi", probability=0.9),
+                SimpleNamespace(start=1, end=1, word=" ", probability=1),
+            ]
+            return iter([SimpleNamespace(words=words), SimpleNamespace(words=None)]), SimpleNamespace(
+                language="en"
+            )
 
     monkeypatch.setattr(transcribe, "_load_whisper", lambda name: Model())
     result = transcribe.transcribe(tmp_path / "x.wav", TranscribeSettings())
@@ -88,10 +113,14 @@ def say(text, start, pace=0.35, gap=0.8):
 
 
 DULL = "So the meeting is on the calendar and we will go through the agenda items in the usual order as planned."
-HOOK = ("Nobody tells you the truth about success. You will fail a hundred times before you win. I lost everything, "
-        "and I was afraid, but that fear was powerful. Never stop believing in your dream because it can change your life.")
-TECH = ("What if a computer could write code for you? Imagine software and robots that learn. The algorithm is insane "
-        "and it is actually changing everything about artificial intelligence and data on the internet today.")
+HOOK = (
+    "Nobody tells you the truth about success. You will fail a hundred times before you win. I lost everything, "
+    "and I was afraid, but that fear was powerful. Never stop believing in your dream because it can change your life."
+)
+TECH = (
+    "What if a computer could write code for you? Imagine software and robots that learn. The algorithm is insane "
+    "and it is actually changing everything about artificial intelligence and data on the internet today."
+)
 
 
 def script(*parts):
@@ -124,8 +153,10 @@ def test_louder_delivery_scores_higher():
     words, duration = script(DULL, DULL, DULL, DULL, DULL, DULL)
     levels = flat(duration)
     third = int(len(levels) / 3)
-    levels[third:2 * third] += 8
-    pick = highlights.find_highlights(words, levels, duration, HighlightSettings(clips_per_source=1, min_seconds=8, max_seconds=16, min_score=0))[0]
+    levels[third : 2 * third] += 8
+    pick = highlights.find_highlights(
+        words, levels, duration, HighlightSettings(clips_per_source=1, min_seconds=8, max_seconds=16, min_score=0)
+    )[0]
     assert pick.start >= duration / 3 - 8 and pick.end <= 2 * duration / 3 + 8
 
 
@@ -145,9 +176,13 @@ def test_wordless_and_silent_video():
 
 def test_long_transcript_is_fast():
     import time
+
     words, duration = script(*[HOOK, DULL, TECH, DULL] * 150)
     started = time.time()
-    assert duration > 6000 and len(highlights.find_highlights(words, flat(duration), duration, HighlightSettings())) == 5
+    assert (
+        duration > 6000
+        and len(highlights.find_highlights(words, flat(duration), duration, HighlightSettings())) == 5
+    )
     assert time.time() - started < 20
 
 
@@ -183,7 +218,17 @@ def test_ollama_refines_but_cannot_break(ollama):
     words, duration = script(DULL, HOOK, DULL, TECH, DULL)
     cfg = HighlightSettings(clips_per_source=1, min_seconds=10, max_seconds=25, ollama_url=url)
     base = highlights.find_highlights(words, flat(duration), duration, CFG)
-    replies.append(json.dumps({"clips": [{"id": 0, "score": 0}, {"id": 1, "score": 10, "title": "Robots <b>"}, {"id": 99, "score": 10}]}))
+    replies.append(
+        json.dumps(
+            {
+                "clips": [
+                    {"id": 0, "score": 0},
+                    {"id": 1, "score": 10, "title": "Robots <b>"},
+                    {"id": 99, "score": 10},
+                ]
+            }
+        )
+    )
     pick = highlights.find_highlights(words, flat(duration), duration, cfg)[0]
     assert pick.title == "Robots <b>" and pick.start != base[0].start
     assert metadata.describe(pick, "S")["title"] == "Robots b"

@@ -76,16 +76,24 @@ class JobQueue:
 
     def extend(self, job_id: int, worker: str) -> bool:
         now = time.time()
-        return self.db.run(
-            "UPDATE jobs SET lease_until=?, updated_at=? WHERE id=? AND worker=? AND status='running'",
-            now + self.lease_seconds, now, job_id, worker,
-        ) == 1
+        return (
+            self.db.run(
+                "UPDATE jobs SET lease_until=?, updated_at=? WHERE id=? AND worker=? AND status='running'",
+                now + self.lease_seconds,
+                now,
+                job_id,
+                worker,
+            )
+            == 1
+        )
 
     def finish(self, job: Row) -> None:
         self.db.run(
             "UPDATE jobs SET status='done', error=NULL, lease_until=NULL, updated_at=?"
             " WHERE id=? AND worker=? AND status='running'",
-            time.time(), job["id"], job["worker"],
+            time.time(),
+            job["id"],
+            job["worker"],
         )
 
     def postpone(self, job: Row, error: RetryLater) -> None:
@@ -93,7 +101,11 @@ class JobQueue:
         self.db.run(
             "UPDATE jobs SET status='queued', attempts=attempts-1, run_after=?, error=?, lease_until=NULL,"
             " updated_at=? WHERE id=? AND worker=? AND status='running'",
-            now + error.delay, redact(str(error)), now, job["id"], job["worker"],
+            now + error.delay,
+            redact(str(error)),
+            now,
+            job["id"],
+            job["worker"],
         )
 
     def fail(self, job: Row, error: Exception) -> bool:
@@ -104,19 +116,28 @@ class JobQueue:
         self.db.run(
             "UPDATE jobs SET status=?, run_after=?, error=?, lease_until=NULL, updated_at=?"
             " WHERE id=? AND worker=? AND status='running'",
-            "failed" if final else "queued", now + delay,
-            redact(f"{type(error).__name__}: {error}")[:2000], now, job["id"], job["worker"],
+            "failed" if final else "queued",
+            now + delay,
+            redact(f"{type(error).__name__}: {error}")[:2000],
+            now,
+            job["id"],
+            job["worker"],
         )
         return final
 
     def retry(self, job_id: int) -> bool:
-        """Manually requeue a failed job with a fresh set of attempts."""
+        """Manually requeue a failed job. Posts are excluded: they need a new approval instead."""
         now = time.time()
-        return self.db.run(
-            "UPDATE OR IGNORE jobs SET status='queued', attempts=0, run_after=?, error=NULL, updated_at=?"
-            " WHERE id=? AND status='failed'",
-            now, now, job_id,
-        ) == 1
+        return (
+            self.db.run(
+                "UPDATE OR IGNORE jobs SET status='queued', attempts=0, run_after=?, error=NULL, updated_at=?"
+                " WHERE id=? AND status='failed' AND kind<>'publish'",
+                now,
+                now,
+                job_id,
+            )
+            == 1
+        )
 
 
 class Worker:
@@ -137,7 +158,8 @@ class Worker:
         self.queue.db.run(
             "INSERT INTO workers (name, seen_at) VALUES (?,?)"
             " ON CONFLICT (name) DO UPDATE SET seen_at=excluded.seen_at",
-            self.name, time.time(),
+            self.name,
+            time.time(),
         )
 
     def _heartbeat(self, job_id: int, done: threading.Event) -> None:
@@ -174,11 +196,17 @@ class Worker:
             self.queue.db.event(subject, f"Postponed: {exc}")
         except Exception as exc:
             final = self.queue.fail(job, exc)
-            log.log(logging.ERROR if final else logging.WARNING, "%s %s: %s",
-                    "Failed" if final else "Will retry", subject, exc,
-                    exc_info=not isinstance(exc, PermanentError))
-            self.queue.db.event(subject, f"{'Failed' if final else 'Will retry'}: {exc}",
-                                "error" if final else "warning")
+            log.log(
+                logging.ERROR if final else logging.WARNING,
+                "%s %s: %s",
+                "Failed" if final else "Will retry",
+                subject,
+                exc,
+                exc_info=not isinstance(exc, PermanentError),
+            )
+            self.queue.db.event(
+                subject, f"{'Failed' if final else 'Will retry'}: {exc}", "error" if final else "warning"
+            )
             if final and self.on_failure:
                 self.on_failure(job["kind"], job["target_id"], redact(str(exc)))
         else:

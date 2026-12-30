@@ -1,0 +1,7 @@
+[server]
+# The dashboard has no login and can approve posts: keep it on this computer.
+address = "127.0.0.1"
+maxUploadSize = 4000
+
+[browser]
+gatherUsageStats = false

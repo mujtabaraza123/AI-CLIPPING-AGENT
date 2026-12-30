@@ -43,3 +43,25 @@ Newest phase last. All work happens on `ai-agent-development`; nothing is pushed
 - Found by looking at rendered frames, not by tests: right-to-left captions had scrambled word order, title
   boxes overlapped, and the title covered a cropped speaker's eyes. All fixed.
 - Tests: 97 passed. Face centring was also checked on a real photograph.
+
+## Phase 5: Pipeline, worker and command line
+
+- `pipeline`: ingest, transcribe, analyze, render. Each stage can be repeated safely. `cli`: all operations.
+- Found by the tests: the dashboard's rights form erased everything typed when the confirmation was missing.
+
+## Phase 6: Publishing
+
+- YouTube Data API v3 (resumable upload) and Instagram content publishing API (direct upload, no hosting).
+- Default mode is `dry_run`: approvals are rehearsed and nothing leaves the computer. An approval given in
+  dry-run mode never becomes a live post.
+- Interrupted uploads are resumed from saved state. Where the platform can no longer say whether a post went
+  online, the post is marked `needs_review` for a person instead of being sent again.
+- Privacy status is always sent (default `private`), because YouTube makes a video public when it is missing.
+- **No account was connected and nothing was posted.** Both publishers were tested against a local server that
+  imitates the two APIs and loses connections at each step; every case ended in exactly one post.
+
+## Phase 7: Dashboard
+
+- Streamlit: overview, rights and videos, review, publishing, jobs and logs. Bound to this computer only,
+  because it has no login.
+- Tests: 146 passed.

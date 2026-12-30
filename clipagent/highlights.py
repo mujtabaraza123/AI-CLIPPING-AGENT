@@ -163,6 +163,7 @@ def _candidates(sentences: list[Sentence], audio: _Audio, settings: HighlightSet
     topics = [lexicon.category_hits(t) for t in texts]
     weak = [t in lexicon.WEAK_START for t in texts]
     unclear = [t in lexicon.UNCLEAR_START for t in texts]
+    confidence = [sum(w.prob for w in s.words) for s in sentences]
     found = []
     for i, first in enumerate(sentences):
         clean_start = 1.0
@@ -220,6 +221,9 @@ def _candidates(sentences: list[Sentence], audio: _Audio, settings: HighlightSet
                 score *= 0.6  # half a sentence at either side: only when there is nothing better
             if j > i and not (emotions[j] or topics[j] or hooks[j][0] >= 0.3):
                 score -= 0.05  # ends on a sentence that adds nothing: stopping earlier is better
+            sure = sum(confidence[i : j + 1]) / count
+            if sure < 0.6:
+                score *= max(0.3, sure / 0.6)  # the recogniser was guessing: the captions would be wrong
             score -= 0.5 * max(0.0, silence / length - 0.1)
             score -= min(0.15, filler / count)
             reasons = list(reasons)
@@ -227,6 +231,8 @@ def _candidates(sentences: list[Sentence], audio: _Audio, settings: HighlightSet
                 reasons.append("emotional wording")
             if excitement > 0.6:
                 reasons.append("energetic delivery")
+            if sure < 0.6:
+                reasons.append("unclear speech: check the captions")
             if clean_start == 1 and clean_end == 1:
                 reasons.append("complete thought")
             found.append(

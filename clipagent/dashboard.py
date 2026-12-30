@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import tempfile
 import time
 from datetime import datetime
@@ -65,6 +66,11 @@ def act(function, *args, success: str, **kwargs) -> None:
         st.session_state["flash"] = ("success", success)
         st.session_state["form_round"] = st.session_state.get("form_round", 0) + 1  # empties the forms
     st.rerun()
+
+
+def plain(text: str | None) -> str:
+    """Titles come from other people. Without this, one could show links or load pictures from elsewhere."""
+    return re.sub(r"([\\`*_{}\[\]()#!|<>$~:])", r"\\\1", text or "")
 
 
 def problem(message: str | None) -> str:
@@ -145,7 +151,7 @@ def overview() -> None:
     )
     for row in rows[:5]:
         if row["status"] == "failed":
-            st.write(f"**{row['title'] or 'Video ' + str(row['id'])}** could not be processed.")
+            st.write(f"**{plain(row['title']) or 'Video ' + str(row['id'])}** could not be processed.")
             show_problem(row["error"])
     if rows:
         table(rows, ("added",))
@@ -231,7 +237,7 @@ def add_videos() -> None:
         for a in active:
             row = st.columns([3, 1])
             row[0].write(
-                f"**{names[a['id']]}** · {a['video_id'] or a['channel_id'] or 'local files'}"
+                f"**{plain(names[a['id']])}** · {a['video_id'] or a['channel_id'] or 'local files'}"
                 f"{' · watched' if a['watch'] else ''}"
             )
             if row[1].button("Revoke", key=f"revoke{a['id']}"):
@@ -346,7 +352,7 @@ def _clip_card(clip) -> None:
                 f"**Clip {clip['id']}** · {clip['category']} · score {clip['score']:.2f}"
                 f" · {clip['end'] - clip['start']:.0f}s"
             )
-            st.caption(f"{clip['source_title']} at {int(clip['start'] // 60)}:{int(clip['start'] % 60):02}")
+            st.caption(f"{plain(clip['source_title'])} at {int(clip['start'] // 60)}:{int(clip['start'] % 60):02}")
             reasons = json.loads(clip["reasons"])
             if reasons:
                 st.caption("Picked for: " + ", ".join(reasons))
@@ -409,7 +415,9 @@ def publishing() -> None:
     for post in posts:
         if post["status"] == "needs_review":
             with st.container(border=True):
-                st.error(f"Is **{post['title']}** already on {NAMES[post['platform']]}? {post['error'] or ''}")
+                st.error(
+                    f"Is **{plain(post['title'])}** already on {NAMES[post['platform']]}? {post['error'] or ''}"
+                )
                 yes, no = st.columns(2)
                 if yes.button("Yes, it is online", key=f"online{post['id']}"):
                     act(service.resolve, db, post["id"], True, success="Marked as published.")
@@ -418,7 +426,7 @@ def publishing() -> None:
         elif post["status"] == "approved":
             line, button = st.columns([3, 1])
             line.write(
-                f"Waiting: **{post['title']}** on {NAMES[post['platform']]} ({post['mode']})"
+                f"Waiting: **{plain(post['title'])}** on {NAMES[post['platform']]} ({post['mode']})"
                 f"{', ' + when(post['scheduled_at']) if post['scheduled_at'] else ''}"
             )
             if button.button("Cancel", key=f"cancel{post['id']}"):

@@ -1,5 +1,6 @@
 """The whole path on real media: synthesized speech in, captioned vertical clips out."""
 
+import os
 import signal
 import subprocess
 import sys
@@ -145,11 +146,12 @@ def test_command_line(db, home, settings, tmp_path, capsys, monkeypatch):
     assert cli.main(["add", "https://example.com", "--auth", "1"]) == 2
     assert "neither a file nor a YouTube" in capsys.readouterr().err
     (home / "config.toml").write_text("[publishing]\nmode = 'live'")
-    monkeypatch.setattr("sys.stdin", open("/dev/null"))
+    monkeypatch.setattr("sys.stdin", open(os.devnull))
     assert cli.main(["approve", "1", "youtube"]) == 1  # live mode needs a typed yes
     assert db.one("SELECT * FROM publications")["mode"] == "dry_run"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no signals: closing the window ends the program")
 def test_second_signal_stops_a_stuck_worker(db, home, file_auth, settings, video):
     ingest.add_file(db, settings, video, file_auth)
     code = ("import time; from clipagent import cli, ingest\n"
@@ -261,6 +263,13 @@ def test_dashboard_explains_problems(db, home, settings, file_auth, video):
     app = dashboard()
     assert any("refusing automatic downloads" in e.value and "What to do" in e.value for e in app.error)
     assert any("Sign in to confirm" in c.value for c in app.code)
+
+
+def test_titles_cannot_load_pictures(db, home, settings, pipeline, file_auth, video):
+    ingest.add_file(db, settings, video, file_auth, "![x](http://evil.example/p.png)")
+    pipeline.worker().drain()
+    shown = [m.value for m in [*dashboard().caption, *dashboard().markdown] if "evil" in m.value]
+    assert shown and not any("![x](" in m for m in shown)
 
 
 def test_dashboard_live_needs_confirmation(db, home, settings, pipeline, file_auth, video, monkeypatch):

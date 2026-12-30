@@ -56,7 +56,8 @@ def test_broken_settings_file(home, capsys):
     assert "render.layout" in err and "Traceback" not in err
 
 
-def test_start_opens_a_working_page_and_stops_cleanly(home):
+@pytest.mark.parametrize("crash", [False, True])
+def test_start_opens_a_working_page_and_stops_cleanly(home, crash):
     import socket
 
     with socket.socket() as probe:
@@ -74,8 +75,12 @@ def test_start_opens_a_working_page_and_stops_cleanly(home):
         second = subprocess.run(command, capture_output=True, text=True, timeout=60)
         assert second.returncode == 1 and "running already" in second.stdout
     finally:
-        process.terminate()
+        process.kill() if crash else process.terminate()
         process.communicate(timeout=30)
+    for _ in range(40):  # nothing stays behind, not even after a crash
+        if not cli._port_open(port):
+            break
+        time.sleep(0.25)
     assert not cli._port_open(port)
 
 
@@ -83,6 +88,7 @@ def test_scripts_are_well_formed():
     for name in ("setup-mac.command", "start-mac.command", "scripts/common-mac.sh"):
         data = (ROOT / name).read_bytes()
         assert b"\r" not in data and data.isascii()
-        assert subprocess.run(["bash", "-n", str(ROOT / name)]).returncode == 0
+        if sys.platform != "win32":  # there, "bash" is only a placeholder
+            assert subprocess.run(["bash", "-n", str(ROOT / name)]).returncode == 0
     for name in ("setup-windows.bat", "start-windows.bat", "scripts/setup-windows.ps1", "scripts/start-windows.ps1", "scripts/common-windows.ps1"):
         assert (ROOT / name).read_bytes().isascii()  # Windows PowerShell 5.1 misreads other characters

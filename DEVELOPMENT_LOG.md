@@ -153,3 +153,29 @@ and the time limit are the same, and a new test covers the repeated text.
   and says what to do in plain words. `clipagent models` downloads the speech models in advance.
 - `clipagent start` opens the browser by itself, and says so if the program is already running.
 - Streamlit's first start waits for an e-mail address in the terminal. Avoided.
+
+## Task 8: Security review
+
+History (every file version and commit message on all branches, 134 objects): no keys, tokens, passwords, personal
+e-mail addresses, home folders, phone numbers, databases or media files. The only two pattern hits are invented values
+in tests (a fake secret for the log filter, an `evil.com` link). Commit author is a no-reply address. Not rewritten.
+
+Fixed:
+- A playlist file renamed to `.mp4` could make FFmpeg open other files or addresses. Only real video containers and
+  local files are accepted now.
+- A video title could contain formatting that loads a picture from elsewhere into the dashboard. Now shown as text.
+- On Windows, saved connections were readable by other users of the computer. Now limited to the owner.
+
+Checked and fine: no shell commands built from input, no `eval`/`pickle`, SQL uses parameters, dashboard only on this
+computer (127.0.0.1), logs remove tokens, secrets and media are ignored by Git, the GitHub workflow has read-only
+rights and no secrets.
+
+Known and open: `pip-audit` reports CVE-2026-137940 for Pillow 13.0.0 with no fixed version yet. Pillow comes with
+Streamlit; this program does not open pictures with it. The setup script installs the fixed version once it exists.
+
+## Task 9: Automatic tests on GitHub
+
+Permission was given; `.github/workflows/tests.yml` runs on every push: all tests on Linux, and the setup script, the
+start script and all tests on real Windows and Mac machines. First Windows run: both scripts worked, 209 tests passed,
+5 failed. Four were Unix habits in the tests. One was a real fault: a killed program left its dashboard running, which
+blocked the next start. Fixed for all systems and tested by killing the program.

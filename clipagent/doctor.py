@@ -96,24 +96,36 @@ def cmd_doctor(args, db: Database, settings: Settings) -> int:
     if _model_present(model):
         good("The speech model is downloaded")
     else:
-        note("The speech model is not downloaded yet.", "This happens by itself with the first video, or run: clipagent models")
+        note(
+            "The speech model is not downloaded yet.",
+            "This happens by itself with the first video, or run: clipagent models",
+        )
     if urdu and urdu != model:
         if _model_present(urdu):
             good("The Urdu speech model is downloaded")
         else:
-            note("The Urdu speech model (1.6 GB) is not downloaded yet.", "Needed only for Urdu videos. To get it now, run: clipagent models --urdu")
+            note(
+                "The Urdu speech model (1.6 GB) is not downloaded yet.",
+                "Needed only for Urdu videos. To get it now, run: clipagent models --urdu",
+            )
 
     try:
         with tempfile.NamedTemporaryFile(dir=settings.home):
             pass
         good(f"Your videos and clips are kept in {settings.home}")
     except OSError:
-        problem(f"The folder {settings.home} cannot be written to.", "Move the program to a folder that belongs to you, such as Documents.")
+        problem(
+            f"The folder {settings.home} cannot be written to.",
+            "Move the program to a folder that belongs to you, such as Documents.",
+        )
     free = shutil.disk_usage(settings.home).free / 1e9
     if free < 2:
         problem(f"Only {free:.1f} GB of disk space is left.", "Delete files you no longer need.")
     elif free < WANTED_GB:
-        note(f"{free:.0f} GB of disk space is left.", f"That is enough for short videos. {WANTED_GB} GB or more is better for long ones.")
+        note(
+            f"{free:.0f} GB of disk space is left.",
+            f"That is enough for short videos. {WANTED_GB} GB or more is better for long ones.",
+        )
     else:
         good(f"{free:.0f} GB of disk space is free")
 
@@ -139,7 +151,9 @@ def cmd_doctor(args, db: Database, settings: Settings) -> int:
     failed = db.one("SELECT COUNT(*) AS n FROM jobs WHERE status='failed'")["n"]
     if failed:
         print(f"{failed} jobs failed. Open the dashboard, page 'Jobs and logs', to see why.")
-    print("\nEverything needed is working." if not problems else f"\n{problems} problem(s) found. See PROBLEM above.")
+    print(
+        "\nEverything needed is working." if not problems else f"\n{problems} problem(s) found. See PROBLEM above."
+    )
     return 1 if problems else 0
 
 

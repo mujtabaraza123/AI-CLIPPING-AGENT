@@ -27,6 +27,7 @@ log = logging.getLogger("clipagent.transcribe")
 
 
 PART_SECONDS = 600
+RATE = 16_000
 
 
 @dataclass(frozen=True)
@@ -117,74 +118,120 @@ def _cut_points(handle: wave.Wave_read) -> list[int]:
 
 
 class _Models:
-    """The usual model, exchanged for the larger Urdu model as soon as Urdu is heard.
+    """The usual model, and the larger one for Urdu, loaded when Urdu is first heard.
 
     Measured on real Urdu recordings, `base` gets about half of the words wrong and `large-v3-turbo` a fifth.
     """
 
     def __init__(self, settings: TranscribeSettings, model):
-        self.settings, self.model = settings, model
+        self.settings, self.model, self.urdu = settings, model, None
         self.name = Path(settings.whisper_model).name
-        self.settled = settings.urdu_model in ("", settings.whisper_model)
 
     def use(self, language: str | None):
-        if language == "ur" and not self.settled:
-            self.settled = True
+        wanted = self.settings.urdu_model
+        if language != "ur" or wanted in ("", self.settings.whisper_model):
+            return self.model
+        if self.urdu is None:
             try:
-                self.model = _load_whisper(self.settings.urdu_model)
-                self.name = Path(self.settings.urdu_model).name
+                self.urdu = _load_whisper(wanted)
+                self.name = Path(wanted).name
             except Exception as exc:  # the hub client raises many unrelated types when offline
+                self.urdu = self.model
                 log.warning(
                     "The better Urdu model %s could not be loaded (%s: %s). Using %s: expect more mistakes.",
-                    self.settings.urdu_model,
+                    wanted,
                     type(exc).__name__,
                     str(exc)[:200],
                     self.name,
                 )
-        return self.model
+        return self.urdu
 
 
-def _whisper_part(samples: np.ndarray, settings: TranscribeSettings, models: _Models, language: str | None):
-    def run(chosen: str | None):
-        model = models.use(chosen)
-        # The samples are passed directly. Given a path, faster-whisper decodes it with PyAV, whose newer
-        # versions it does not support, and the file already has the right format.
-        return model.transcribe(
-            samples,
-            language=chosen,
-            word_timestamps=True,
-            vad_filter=True,
-            condition_on_previous_text=False,
+def _language_runs(samples: np.ndarray, model, hindi_as_urdu: bool, usual: str) -> list[tuple[int, int, str]]:
+    """Which language is spoken where, as (first sample, last sample, language).
+
+    One look at the beginning is not enough: an English greeting would turn an Urdu talk into nonsense. So every
+    half minute is checked. A language needs one main share, or a whole minute in a row, to be believed.
+    """
+    window = 30 * RATE
+    heard: list[tuple[str, float]] = []
+    for at in range(0, len(samples), window):
+        piece = samples[at : at + window]
+        if len(piece) < 3 * RATE or np.abs(piece).max() < 0.01:
+            heard.append(("", 0.0))
+            continue
+        language, sure, _ = model.detect_language(audio=piece)
+        heard.append(("ur" if language == "hi" and hindi_as_urdu else language, sure))
+    weight: dict[str, float] = {}
+    for language, sure in heard:
+        if language:
+            weight[language] = weight.get(language, 0) + sure
+    if not weight:
+        return [(0, len(samples), usual)]
+    main = max(weight, key=lambda name: weight[name])
+    believed = [
+        (
+            language
+            if language
+            and any(
+                0 <= n < len(heard) and heard[n][0] == language and min(sure, heard[n][1]) >= 0.6
+                for n in (k - 1, k + 1)
+            )
+            else main
         )
-
-    segments, info = run(language)
-    if language is None:
-        # Spoken Urdu and Hindi sound alike and Whisper often names the wrong one, which would give Hindi letters.
-        # Recognition itself starts only when the segments are read, so asking again costs little.
-        heard = "ur" if info.language == "hi" and settings.hindi_as_urdu else info.language
-        if heard == "ur":
-            segments, info = run("ur")
-    words = [
-        Word(round(w.start, 3), round(w.end, 3), w.word.strip(), round(w.probability, 3))
-        for segment in segments
-        for w in segment.words or []
-        if w.word.strip()
+        for k, (language, sure) in enumerate(heard)
     ]
-    return _join_hyphens(words), info.language
+    runs: list[tuple[int, int, str]] = []
+    for k, language in enumerate(believed):
+        begin, end = k * window, min((k + 1) * window, len(samples))
+        if runs and runs[-1][2] == language:
+            runs[-1] = (runs[-1][0], end, language)
+        elif runs:
+            # Change over at the quietest moment nearby, not in the middle of a word.
+            low, step = max(0, begin - 5 * RATE), RATE // 5
+            near = samples[low : begin + 5 * RATE]
+            loudness = (near[: len(near) // step * step].reshape(-1, step) ** 2).mean(axis=1)
+            cut = low + int(np.argmin(loudness)) * step + step // 2
+            runs[-1] = (runs[-1][0], cut, runs[-1][2])
+            runs.append((cut, end, language))
+        else:
+            runs.append((begin, end, language))
+    return runs
+
+
+def _recognise(samples: np.ndarray, model, language: str | None) -> list[Word]:
+    # The samples are passed directly. Given a path, faster-whisper decodes it with PyAV, whose newer versions
+    # it does not support, and the file already has the right format.
+    segments, _ = model.transcribe(
+        samples,
+        language=language or None,
+        word_timestamps=True,
+        vad_filter=True,
+        condition_on_previous_text=False,
+    )
+    return _join_hyphens(
+        [
+            Word(round(w.start, 3), round(w.end, 3), w.word.strip(), round(w.probability, 3))
+            for segment in segments
+            for w in segment.words or []
+            if w.word.strip()
+        ]
+    )
 
 
 def _whisper(wav: Path, settings: TranscribeSettings, model, progress: Path | None = None) -> Transcript:
     models = _Models(settings, model)
     with wave.open(str(wav)) as handle:
-        rate, points = handle.getframerate(), _cut_points(handle)
+        points = _cut_points(handle)
         run = [settings.whisper_model, settings.urdu_model, settings.language, settings.hindi_as_urdu, points]
-        done, language, detected = 0, settings.language, "und"
+        done = 0
         words: list[Word] = []
+        spoken: dict[str, int] = {}  # words per language
         if progress and progress.exists():
             try:
                 saved = json.loads(progress.read_text(encoding="utf-8"))
                 if saved["run"] == run:
-                    done, language = saved["done"], saved["language"]
+                    done, spoken = saved["done"], saved["spoken"]
                     words = [Word(*w) for w in saved["words"]]
                     log.info("Continuing speech recognition at part %d of %d", done + 1, len(points) - 1)
             except (ValueError, KeyError, TypeError):
@@ -193,20 +240,31 @@ def _whisper(wav: Path, settings: TranscribeSettings, model, progress: Path | No
             handle.setpos(points[part])
             data = handle.readframes(points[part + 1] - points[part])
             samples = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768
-            found, detected = _whisper_part(samples, settings, models, language or None)
-            offset = points[part] / rate
-            words += [Word(round(w.start + offset, 3), round(w.end + offset, 3), w.text, w.prob) for w in found]
-            if not language and len(found) >= 20:
-                language = detected  # one language for the whole video, from its first real speech
+            if settings.language:
+                runs = [(0, len(samples), settings.language)]
+            else:
+                usual = max(spoken, key=lambda name: spoken[name], default="")
+                runs = _language_runs(samples, model, settings.hindi_as_urdu, usual)
+            for begin, end, language in runs:
+                found = _recognise(samples[begin:end], models.use(language), language)
+                offset = (points[part] + begin) / RATE
+                words += [
+                    Word(round(w.start + offset, 3), round(w.end + offset, 3), w.text, w.prob) for w in found
+                ]
+                if found and language:
+                    spoken[language] = spoken.get(language, 0) + len(found)
             if len(points) > 2:
                 log.info("Speech recognition: part %d of %d done", part + 1, len(points) - 1)
                 if progress:
-                    state = {"run": run, "done": part + 1, "language": language}
+                    state = {"run": run, "done": part + 1, "spoken": spoken}
                     state["words"] = [list(asdict(w).values()) for w in words]
                     temporary = progress.with_suffix(".tmp")
                     temporary.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
                     temporary.replace(progress)
-    return Transcript(f"whisper-{models.name}", language or detected, words)
+    language = settings.language or max(spoken, key=lambda name: spoken[name], default="und")
+    if len(spoken) > 1:
+        log.info("Languages heard (words): %s", spoken)
+    return Transcript(f"whisper-{models.name}", language, words)
 
 
 def _pocketsphinx(wav: Path) -> Transcript:

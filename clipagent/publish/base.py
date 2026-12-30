@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -71,5 +73,15 @@ def write_secret(path: Path, text: str) -> None:
     part = path.with_name(path.name + ".tmp")
     part.unlink(missing_ok=True)
     with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
+        if os.name == "nt":
+            _only_for_me(part)
         handle.write(text)
     part.replace(path)
+
+
+def _only_for_me(path: Path) -> None:
+    """Windows ignores the file mode above, so its own permission tool is used."""
+    user = "\\".join(filter(None, (os.environ.get("USERDOMAIN"), os.environ.get("USERNAME"))))
+    command = ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"]
+    if not user or subprocess.run(command, capture_output=True).returncode:
+        logging.getLogger("clipagent.publish").warning("Other users of this computer may be able to read %s", path)

@@ -135,9 +135,12 @@ class FakeWhisper:
     def __init__(self, detected="en", fail_at=None):
         self.detected, self.fail_at, self.calls, self.lengths = detected, fail_at, [], []
 
+    def detect_language(self, audio):
+        """`detected` is a language, or a function that hears one in the samples."""
+        return (self.detected(audio) if callable(self.detected) else self.detected), 0.9, []
+
     def transcribe(self, samples, language=None, **kw):
         self.calls.append(language)
-        used = language or self.detected
 
         def segments():
             self.lengths.append(len(samples) / 16000)
@@ -147,7 +150,7 @@ class FakeWhisper:
                 words=[SimpleNamespace(start=i, end=i + 0.5, word=f" w{i}", probability=1) for i in range(30)]
             )
 
-        return segments(), SimpleNamespace(language=used)
+        return segments(), SimpleNamespace(language=language)
 
 
 @pytest.fixture
@@ -180,7 +183,7 @@ def test_interrupted_recognition_continues(long_wav, tmp_path, monkeypatch):
     second = FakeWhisper("fr")
     monkeypatch.setattr(transcribe, "_load_whisper", lambda name: second)
     result = transcribe.transcribe(long_wav, TranscribeSettings(), progress=progress)
-    assert len(second.lengths) == 2 and second.calls == ["ur", "ur"] and result.language == "ur"
+    assert len(second.lengths) == 2 and second.calls == ["fr", "fr"] and result.language == "fr"
     assert len(result.words) == 90 and result.words[30].start > 570
     assert all(a.start <= b.start for a, b in zip(result.words, result.words[1:], strict=False))
     # Other settings must not reuse the saved part.
@@ -190,12 +193,46 @@ def test_interrupted_recognition_continues(long_wav, tmp_path, monkeypatch):
     assert len(third.lengths) == 3
 
 
+def pattern(*languages):
+    """Half minutes of sound whose loudness tells the pretend recogniser which language it hears."""
+    levels = {"en": 0.1, "ur": 0.2, "hi": 0.3, "fr": 0.4, "": 0.0}
+    sound = np.concatenate([np.full(30 * 16000, levels[x], dtype=np.float32) for x in languages])
+    names = {v: k for k, v in levels.items()}
+    return sound, FakeWhisper(lambda audio: names[round(float(np.median(audio)), 1)])
+
+
+@pytest.mark.parametrize(
+    "heard,expected",
+    [
+        (["en", "ur", "ur", "ur"], [(0, 120, "ur")]),  # a short English greeting does not decide
+        (["ur", "hi", "ur", "", "hi"], [(0, 150, "ur")]),
+        (["en", "en", "en", "ur", "hi"], [(0, 90, "en"), (90, 150, "ur")]),  # changes between longer passages
+        (["en", "fr", "en"], [(0, 90, "en")]),  # one odd half minute is a mistake
+        (["", ""], [(0, 60, "xx")]),
+    ],
+)
+def test_language_is_checked_all_along(heard, expected):
+    sound, model = pattern(*heard)
+    runs = transcribe._language_runs(sound, model, True, "xx")
+    assert [r[2] for r in runs] == [e[2] for e in expected] and runs[0][0] == 0 and runs[-1][1] == len(sound)
+    for (_, end, _), (_, wanted, _) in zip(runs, expected, strict=True):
+        assert abs(end / 16000 - wanted) <= 5
+    assert all(a[1] == b[0] for a, b in zip(runs, runs[1:], strict=False))
+
+
+def test_guessed_words_lose_against_clear_ones():
+    words, duration = talk(GOOD["roman"], DULL["roman"], GOOD["roman"].replace("kamyabi", "zindagi"))
+    unsure = [Word(w.start, w.end, w.text, 0.35 if w.start < duration / 2 else 0.95) for w in words]
+    best = max(find(unsure, duration), key=lambda c: c.score)
+    assert best.start > duration / 2 and not any("unclear" in r for r in best.reasons)
+
+
 @pytest.mark.parametrize("available", [True, False])
 def test_better_model_for_urdu(tmp_path, monkeypatch, available):
     path = tmp_path / "a.wav"
     with wave.open(str(path), "wb") as out:
         out.setparams((1, 2, 16000, 0, "NONE", ""))
-        out.writeframes(bytes(64000))
+        out.writeframes(np.random.default_rng(0).integers(-3000, 3000, 80000).astype(np.int16).tobytes())
     models = {"base": FakeWhisper("ur"), "large-v3-turbo": FakeWhisper()}
 
     def load(name):
@@ -216,7 +253,7 @@ def test_urdu_heard_as_hindi(tmp_path, monkeypatch, setting, language):
     path = tmp_path / "a.wav"
     with wave.open(str(path), "wb") as out:
         out.setparams((1, 2, 16000, 0, "NONE", ""))
-        out.writeframes(bytes(64000))
+        out.writeframes(np.random.default_rng(0).integers(-3000, 3000, 80000).astype(np.int16).tobytes())
     model = FakeWhisper("hi")
     monkeypatch.setattr(transcribe, "_load_whisper", lambda name: model)
     result = transcribe.transcribe(path, TranscribeSettings(hindi_as_urdu=setting))

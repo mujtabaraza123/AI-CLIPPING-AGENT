@@ -199,12 +199,12 @@ def cmd_worker(args, db: Database, settings: Settings) -> int:
     return 0
 
 
-def _dashboard_command(port: int) -> list[str]:
+def _dashboard_command(port: int, module: str = "streamlit") -> list[str]:
     # Bound to this computer only: the dashboard has no login and can approve posts.
     return [
         sys.executable,
         "-m",
-        "streamlit",
+        module,
         "run",
         str(Path(__file__).with_name("dashboard.py")),
         "--server.address",
@@ -267,7 +267,9 @@ def cmd_dashboard(args, db: Database, settings: Settings) -> int:
 def cmd_start(args, db: Database, settings: Settings) -> int:
     if _already_running(args):
         return 1
-    dashboard = subprocess.Popen(_dashboard_command(args.port), env=_child_environment(args))
+    dashboard = subprocess.Popen(
+        _dashboard_command(args.port, "clipagent.serve"), env=_child_environment(args), stdin=subprocess.PIPE
+    )
     _open_browser(args)
     print(f"Dashboard: http://localhost:{args.port}  (Ctrl+C stops everything)")
     try:

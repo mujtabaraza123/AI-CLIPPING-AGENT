@@ -208,3 +208,17 @@ def test_plain_explanations(message, expected):
 
 def test_unknown_problems_are_shown_as_they_are():
     assert explain("Something odd") == ("Something odd", "") and explain(None)[0]
+
+
+def test_playlists_are_not_opened_as_videos(tmp_path):
+    from conftest import make_video
+
+    from clipagent import media
+
+    make_video(tmp_path / "real.mp4", seconds=2)
+    (tmp_path / "list.mp4").write_text("ffconcat version 1.0\nfile real.mp4\nduration 2\n")
+    (tmp_path / "hls.m3u8").write_text("#EXTM3U\n#EXTINF:2,\nreal.mp4\n#EXT-X-ENDLIST\n")
+    for name in ("list.mp4", "hls.m3u8"):
+        with pytest.raises(PermanentError, match="Not a readable"):
+            media.probe(tmp_path / name)
+    assert media.probe(tmp_path / "real.mp4").duration > 1

@@ -47,6 +47,9 @@ def ffmpeg(args: Sequence[str], **kwargs) -> subprocess.CompletedProcess:
     return run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *args], **kwargs)
 
 
+CONTAINERS = "mov,mp4,matroska,webm,avi,mpegts,mpeg,flv,ogg,asf,wav"
+
+
 def _ratio(value: str | None) -> float:
     try:
         num, den = (value or "1:1").split(":")
@@ -58,7 +61,21 @@ def _ratio(value: str | None) -> float:
 def probe(path: Path) -> MediaInfo:
     try:
         out = run(
-            ["ffprobe", "-v", "error", "-of", "json", "-show_format", "-show_streams", str(Path(path).resolve())],
+            # Only real video containers and local files. Playlists can make FFmpeg open other files or addresses.
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-format_whitelist",
+                CONTAINERS,
+                "-protocol_whitelist",
+                "file",
+                "-of",
+                "json",
+                "-show_format",
+                "-show_streams",
+                str(Path(path).resolve()),
+            ],
             timeout=120,
         )
     except ClipAgentError as exc:

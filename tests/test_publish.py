@@ -1,7 +1,10 @@
 """The publishers talk to a local server that behaves like the real APIs, including their failures."""
 
 import json
+import os
 import re
+import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -490,4 +493,9 @@ def test_secret_files_are_private(tmp_path):
     path = tmp_path / "s" / "t.json"
     write_secret(path, "x")
     write_secret(path, "y")
-    assert path.read_text() == "y" and path.stat().st_mode & 0o777 == 0o600
+    assert path.read_text() == "y"
+    if sys.platform == "win32":
+        readers = subprocess.run(["icacls", str(path)], capture_output=True, text=True).stdout
+        assert readers.count(":(") == 1 and os.environ["USERNAME"].lower() in readers.lower(), readers
+    else:
+        assert path.stat().st_mode & 0o777 == 0o600

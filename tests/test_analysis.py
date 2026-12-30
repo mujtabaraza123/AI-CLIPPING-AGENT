@@ -90,9 +90,13 @@ def test_unknown_whisper_model_is_permanent(tmp_path):
 
 def test_whisper_adapter(monkeypatch, speech):
     class Model:
+        def detect_language(self, audio):
+            assert audio.dtype == np.float32
+            return "en", 0.9, []
+
         def transcribe(self, samples, **kw):
             assert samples.dtype == np.float32 and samples.ndim == 1 and 0.05 < abs(samples).max() <= 1
-            assert kw["word_timestamps"] and kw["language"] is None
+            assert kw["word_timestamps"] and kw["language"] == "en"
             words = [
                 SimpleNamespace(start=0.0, end=0.5, word=" Hi", probability=0.9),
                 SimpleNamespace(start=1, end=1, word=" ", probability=1),

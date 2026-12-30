@@ -53,8 +53,12 @@ jobs:
           .venv\Scripts\python -m pytest -q -n auto --dist worksteal
 
   mac:
-    # Runs the owner's setup and start scripts on a real Mac.
-    runs-on: macos-latest
+    # Runs the owner's setup and start scripts on real Macs: Apple chip and Intel.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5

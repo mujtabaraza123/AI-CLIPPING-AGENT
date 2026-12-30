@@ -235,3 +235,34 @@ moments, mixed Urdu-English inside one spoken sentence (no free recording found)
 
 `MY_PENDING_TASKS.md` written. The clicks in the Google and Meta consoles come from their help pages, found by search;
 they could not be tried without an account.
+
+## Task 2: Long videos
+
+Speech: the lecture "Acres of Diamonds" and the Universal Declaration of Human Rights in Urdu, both public-domain
+LibriVox recordings. The picture was generated (moving test pattern, 720p). The 60 minutes are three parts of the same
+lecture joined together. Computer: 4 processor cores, no graphics card, other tests running at the same time.
+
+| | 28 min English (before) | 19.5 min Urdu | 60 min English, two forced crashes |
+|---|---|---|---|
+| Whole program | 4.1 min | 6.6 min | 10.1 min, of which about 4 min waiting after the crashes |
+| Largest memory use | 2.0 GB | 2.3 GB | 1.0 GB |
+| Largest disk use | 622 MB (video 549) | 466 MB (video 381) | 1289 MB (video 1173) |
+
+Crash recovery, by killing the program without warning (SIGKILL):
+- After part 2 of 7 of the speech recognition: it continued at part 3. Nothing was done twice.
+- While making clip 2: the clip was made again, no broken file was left behind, and the other clips were not touched.
+- After a kill, the interrupted job is taken over after at most two minutes (the old worker might still be alive).
+- A first attempt at this test was thrown away: a worker of an earlier attempt was still writing in the same folder.
+
+Not tested: real camera footage of this length, and more than 60 minutes.
+
+## Task 9, result
+
+- Linux: all tests pass. Windows: setup script, start script and 227 tests pass on a real Windows machine (run
+  52761676772). Two more real faults were found there and fixed: private files, and an empty answer in live mode.
+- Mac: GitHub had not yet assigned a Mac computer when this was written (queued since the first run). Until that job
+  is green, the Mac scripts have only been checked for syntax. Next step if it fails: read the log of the `mac` job
+  under Actions and fix `setup-mac.command`.
+- Not testable on GitHub: double-clicking, security warnings of Windows and Mac, and the Urdu question of the setup.
+
+Full test suite with the real Whisper model included: 229 passed, none skipped.

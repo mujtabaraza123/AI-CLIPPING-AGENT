@@ -1,0 +1,28 @@
+# Never commit credentials or media: this repository is public.
+.env
+.env.*
+!.env.example
+secrets/
+*token*.json
+client_secret*.json
+config.toml
+!.streamlit/config.toml
+.streamlit/secrets.toml
+
+# Runtime data
+data/
+*.db
+*.db-wal
+*.db-shm
+*.part.*
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/

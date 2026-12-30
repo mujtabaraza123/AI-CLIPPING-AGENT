@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import CHANNEL, make_video
+from conftest import CHANNEL, make_video, spoken
 from streamlit.testing.v1 import AppTest
 
 from clipagent import cleanup, cli, ingest, media, rights, transcribe
@@ -28,14 +28,11 @@ SPEECH = (
 @pytest.fixture(scope="session")
 def talk(tmp_path_factory):
     folder = tmp_path_factory.mktemp("talk")
-    (folder / "speech.txt").write_text(SPEECH)
     out = folder / "talk.mp4"
-    result = subprocess.run(
-        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25", "-f", "lavfi", "-i", "flite=textfile=speech.txt:voice=slt",
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25", *spoken(SPEECH, folder),
          "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(out)],
-        cwd=folder, capture_output=True)
-    if result.returncode:
-        pytest.skip("this FFmpeg has no speech synthesizer")
+        cwd=folder, check=True)
     return out
 
 

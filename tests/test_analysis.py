@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import spoken
 
 from clipagent import highlights, media, metadata, transcribe
 from clipagent.config import HighlightSettings, TranscribeSettings
@@ -32,28 +33,11 @@ def test_transcript_round_trip():
 
 @pytest.fixture(scope="session")
 def speech(tmp_path_factory):
-    out = tmp_path_factory.mktemp("speech") / "s.wav"
-    result = subprocess.run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "flite=text='you will fail many times before you win':voice=slt",
-            "-af",
-            "adelay=2000,apad=pad_dur=1",
-            "-ar",
-            "16000",
-            "-ac",
-            "1",
-            str(out),
-        ],
-        capture_output=True,
-    )
-    if result.returncode:
-        pytest.skip("this FFmpeg has no speech synthesizer")
+    folder = tmp_path_factory.mktemp("speech")
+    voice = spoken("you will fail many times before you win", folder)
+    filters = ["-af", "adelay=2000,apad=pad_dur=1", "-ar", "16000", "-ac", "1"]
+    subprocess.run(["ffmpeg", "-v", "error", *voice, *filters, "s.wav"], cwd=folder, check=True)
+    out = folder / "s.wav"
     return out
 
 

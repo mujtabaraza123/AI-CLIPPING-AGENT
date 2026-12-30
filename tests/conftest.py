@@ -1,4 +1,6 @@
+import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -58,3 +60,15 @@ def make_video(path, seconds=20, size="640x360", audio=True, pattern="testsrc2",
 @pytest.fixture(scope="session")
 def video(tmp_path_factory):
     return make_video(tmp_path_factory.mktemp("media") / "sample.mp4")
+
+
+def spoken(text: str, folder: Path) -> list[str]:
+    """FFmpeg input options for a synthesized voice: FFmpeg's own, or the voice every Mac has."""
+    (folder / "speech.txt").write_text(text)
+    flite = ["-f", "lavfi", "-i", "flite=textfile=speech.txt:voice=slt"]
+    if not subprocess.run(["ffmpeg", "-v", "error", *flite, "-t", "1", "-f", "null", "-"], cwd=folder, capture_output=True).returncode:
+        return flite
+    if shutil.which("say"):
+        subprocess.run(["say", "-v", "Samantha", "-f", "speech.txt", "-o", "speech.aiff"], cwd=folder, check=True)
+        return ["-i", "speech.aiff"]
+    pytest.skip("no speech synthesizer on this computer")

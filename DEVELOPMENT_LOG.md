@@ -260,14 +260,12 @@ Not tested: real camera footage of this length, and more than 60 minutes.
 
 - Linux: all tests pass. Windows: setup script, start script and 227 tests pass on a real Windows machine (run
   52761676772). Two more real faults were found there and fixed: private files, and an empty answer in live mode.
-- Mac: GitHub had not yet assigned a Mac computer when this was written (queued since the first run). Until that job
-  is green, the Mac scripts have only been checked for syntax. Next step if it fails: read the log of the `mac` job
-  under Actions and fix `setup-mac.command`.
+- Mac: see "Tasks 6 and 9: real Macs" below.
 - Not testable on GitHub: double-clicking, security warnings of Windows and Mac, and the Urdu question of the setup.
 
 Full test suite with the real Whisper model included: 229 passed, none skipped.
 
-## Task 6 and 9: real Macs
+## Tasks 6 and 9: real Macs
 
 - The first Mac jobs waited 15 minutes and more without getting a computer ("capacity constraints"). A later one did.
 - Run 52764594975, Apple-chip Mac: setup script, start script and 221 tests passed. The setup's special step was needed
@@ -285,3 +283,17 @@ Full test suite with the real Whisper model included: 229 passed, none skipped.
 - Run of commit 388c66a, Apple-chip Mac: setup, start and 228 tests passed with the new method, in under 3 minutes.
 - Intel Mac, same commit: still slow, because the newest `cryptography` is not ready-made for Intel. Both setup scripts
   now prefer ready-made versions (`--prefer-binary`).
+
+Final state, run by GitHub on real machines (setup script, start script, then all tests):
+
+| Computer | Commit | Tests |
+|---|---|---|
+| Linux (tests only) | 2e583dc | 228 passed, 1 skipped |
+| Windows | 2e583dc | 227 passed, 2 skipped |
+| Intel Mac | 2e583dc | 228 passed, 1 skipped; the setup now takes about 2 minutes instead of more than 40 |
+| Apple-chip Mac | 388c66a | 228 passed, 1 skipped; the only later program change is `--prefer-binary` in the setup |
+
+Skipped everywhere: the real Whisper test, because it downloads a model; it passes in the build environment.
+Skipped on Windows: stopping by a Unix signal, which Windows does not have.
+
+**Next step:** nothing is left that can be done without the owner. See `MY_PENDING_TASKS.md`.

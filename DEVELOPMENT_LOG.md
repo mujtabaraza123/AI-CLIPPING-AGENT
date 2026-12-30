@@ -35,3 +35,11 @@ Newest phase last. All work happens on `ai-agent-development`; nothing is pushed
   short AI titles were discarded.
 - Tests: 79 passed. PocketSphinx ran on real synthesized speech. Whisper's adapter is tested with a stand-in
   model because its weights could not be downloaded here.
+
+## Phase 4: Captions and 9:16 rendering
+
+- `captions`: word-highlighted ASS captions, opening title, SRT export. `render`: blurred-background or
+  face-centred crop, loudness normalisation, output verified before it gets its final name.
+- Found by looking at rendered frames, not by tests: right-to-left captions had scrambled word order, title
+  boxes overlapped, and the title covered a cropped speaker's eyes. All fixed.
+- Tests: 97 passed. Face centring was also checked on a real photograph.

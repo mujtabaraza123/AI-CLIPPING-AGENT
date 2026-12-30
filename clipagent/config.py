@@ -25,6 +25,7 @@ class IngestSettings:
     max_duration_minutes: int = 240
     max_height: int = 1080
     discover_max_new: int = 3
+    discover_every_hours: float = 6.0
 
 
 @dataclass
@@ -63,6 +64,7 @@ class RenderSettings:
 class PublishSettings:
     mode: str = "dry_run"
     youtube_privacy: str = "private"
+    youtube_made_for_kids: bool = False
     max_per_day: int = 3
     min_gap_minutes: int = 60
     instagram_api_base: str = "https://graph.facebook.com"

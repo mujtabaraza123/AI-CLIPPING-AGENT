@@ -135,6 +135,28 @@ _WORDS = """
 سافٹ soft ویئر ware کوڈ code کوڈنگ coding ڈیٹا data روبوٹ robot پلان plan گول goal سکسیس success موٹیویشن motivation
 مائنڈ mind سیٹ set لائف life ٹائم time آفس office کمپنی company مارکیٹ market مارکیٹنگ marketing کسٹمر customer
 پراڈکٹ product سیل sale ٹیم team میچ match کرکٹ cricket فٹ foot بال ball فلم film میوزک music سٹوری story کہانی kahani
+نمبر number فرصت fursat علاوہ ilawa مقررہ muqarrara تنخواہ tankhwah گھنٹوں ghanton گھنٹے ghante ملکوں mulkon حکومت hukumat
+ممالک mumalik افراد afrad کار car جانب janib میل meel فی fi کردہ karda تعمیر tameer سطح satah متعدد mutaddid جہاز jahaz صدی sadi
+لینڈ land علاقوں ilaqon علاقے ilaqe علاقہ ilaqa قبل qabl مقامات maqamat رکھتے rakhte قدیم qadeem امریکی Amriki شمالی shumali
+جنوبی junoobi مشرقی mashriqi مغربی maghribi مطابق mutabiq میٹر meter طویل taweel برف baraf اگرچہ agarche متعلق mutaliq
+واقع waqe مقامی maqami بین bain ہوائی hawai فراہم faraham ذریعے zariye نقل naqal جانوروں janwaron متاثر mutasir ترین tareen
+طوفان toofan ویب web ویں wein حالانکہ halanke قیام qiyam قانونی qanooni ظاہر zahir مخصوص makhsoos تہذیب tehzeeb سمندر samandar
+پولیس police سائٹ site ملین million بین‌الاقوامی bainulaqwami سبب sabab ثقافت saqafat حصے hisse دریافت daryaft نسبت nisbat عموما umooman
+مسافر musafir اسلام Islam جزیرہ jazeera جزیرے jazeere سماعت samaat رائے raaye پوچھا poocha پوچھی poochi واقعی waqai سن sun
+سکون sukoon ساحل sahil افریقہ Africa بھارت Bharat ہندوستان Hindustan امریکہ Amrika لاہور Lahore کراچی Karachi اسلام‌آباد Islamabad
+قسمت qismat صبر sabar شکر shukar دعا dua نماز namaz قرآن Quran نبی nabi رسول rasool دین deen ایمان iman گناہ gunah معاف maaf معافی maafi
+حوصلہ hosla جذبہ jazba منزل manzil راستہ rasta راستے raaste قدم qadam فیصلہ faisla فیصلے faisle موقع mauqa تجربہ tajurba عادت aadat
+عادتیں aadatein نفرت nafrat عشق ishq جھوٹ jhoot ظلم zulm دکھ dukh سکھ sukh پریشان pareshan پریشانی pareshani مسئلہ masla مسئلے masle
+حل hal سوال sawal جواب jawab وعدہ wada دھوکہ dhoka بھروسہ bharosa اعتماد etemad طاقت taqat کمزور kamzor مضبوط mazboot امیر ameer غریب ghareeb
+غربت ghurbat دولت daulat قیمت qeemat سستا sasta مہنگا mehnga خرید khareed بیچ bech منافع munafa سرمایہ sarmaya کمائی kamai کمانا kamana
+لڑکا larka لڑکی larki عورت aurat مرد mard بیٹا beta بیٹی beti بیوی biwi شوہر shohar خاندان khandan شادی shaadi پیدائش paidaish
+جسم jism دماغ dimagh آنکھ aankh آنکھیں aankhein ورزش warzish بیماری beemari بیمار beemar علاج ilaaj دوا dawa وزن wazan خوراک khoraak
+صبح subah شام sham کل kal پرسوں parson ہفتہ hafta ہفتے hafte مہینہ mahina مہینے mahine گھنٹہ ghanta منٹ minute لمحہ lamha
+کریں karein کرو karo کروں karun گیں gein ہوتیں hoteen تھیں theen رہتے rehte رہتا rehta رہنا rehna رہنے rehne چلا chala چلو chalo چلتے chalte
+چلیں chalein آؤ aao آتا aata آتی aati آتے aate آنا aana جانا jana ملتا milta ملتی milti ملتے milte ملا mila ملے mile ملنا milna ملنے milne
+کھو kho کھونا khona بنتا banta بننا banna بنانا banana بنائیں banayein بنایا banaya سمجھ samajh سمجھنا samajhna سمجھتے samajhte پوچھو poocho
+بولو bolo بولا bola بولنا bolna کہو kaho کہنا kehna کہتا kehta سنا suna سنو suno لکھا likha پڑھ parh پڑھنا parhna لگتا lagta لگا laga لگے lage
+چاہتا chahta چاہتی chahti چاہے chahe مانا mana مانتا manta مانتے mante بتا bata بتاؤ batao اٹھ uth بیٹھ baith کھڑا khara سو so
 اسکول school سکول school کالج college یونیورسٹی university کلاس class ٹیسٹ test انگلش English اردو Urdu پاکستان Pakistan
 """
 _tokens = _WORDS.split()
@@ -175,6 +197,8 @@ def _by_rules(word: str) -> str:
                 out.append("aa")
             elif letter in "وؤ":
                 out.append("w" if first else "o")
+                after_consonant = first
+                continue
             elif letter == "ی":
                 out.append("y" if first else "i" if last or after_consonant else "y")
             elif letter == "ے":

@@ -179,3 +179,36 @@ Permission was given; `.github/workflows/tests.yml` runs on every push: all test
 start script and all tests on real Windows and Mac machines. First Windows run: both scripts worked, 209 tests passed,
 5 failed. Four were Unix habits in the tests. One was a real fault: a killed program left its dashboard running, which
 blocked the next start. Fixed for all systems and tested by killing the program.
+
+## Task 4: Urdu, Roman Urdu and mixed speech
+
+Added: Urdu and Roman Urdu vocabulary for hooks, emotion and nine topics; spelling variants (bahut/bohat/bohot);
+Arabic look-alike letters; titles and hashtags in both scripts; captions in Urdu script or, with
+`urdu_script = "roman"`, in English letters.
+
+Measured with real Urdu speech:
+
+| Test | Result |
+|---|---|
+| Word errors on 12 FLEURS recordings (CC BY 4.0), `base` / `small` / `large-v3-turbo` | 51% / 37% / 19% |
+| Language named by `base` for 24 Urdu recordings | 16 times Hindi, 8 times Urdu |
+| 19.5 minutes of Urdu (LibriVox, public domain), whole program | 5 clips in 6.6 minutes, right topics, readable captions |
+| Real English, then Urdu, then English in one file | Each part in its own language, no words lost |
+
+What real speech uncovered, all fixed:
+- The Urdu talk has a short English greeting. The first version took the whole video for English and wrote nonsense.
+  The language is now checked every half minute.
+- Urdu mistaken for Hindi would have given Hindi letters. Heard Hindi is written as Urdu (`hindi_as_urdu`).
+- The default model is too weak for Urdu. `large-v3-turbo` (free, 1.6 GB) is now used when Urdu is heard.
+- Recognised Urdu has no full stops, so clips began mid-sentence. The closing verb and words that cannot begin a
+  sentence now show where one ends.
+- Unsure recognition (average word confidence below 0.6) lowers a clip's score and is shown as a warning.
+
+Honest limits:
+- About one Urdu word in five is still wrong in read speech. Fast talk, noise or dialect will be worse. Captions need
+  a look before approval; the dashboard says so.
+- Whisper writes spoken Urdu in Urdu script, with English words in Urdu letters. Mixing inside one sentence was tested
+  only with written text, not with real speech, because no free recording was found.
+- Roman captions are approximate: about 6 to 7 words in 10 come from a dictionary, the rest are spelled by rules and
+  can look odd.
+- The vocabulary was written by hand and not reviewed by a native speaker or measured against real viewer numbers.

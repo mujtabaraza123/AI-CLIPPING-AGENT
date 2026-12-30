@@ -147,6 +147,20 @@ class _Models:
         return self.urdu
 
 
+def _change_point(samples: np.ndarray, near: int, before: str, after: str, listen) -> int:
+    """Where one language gives way to the other: to ten seconds by listening, then at the quietest moment."""
+    step = 10 * RATE
+    marks = [near + k * step for k in (-2, -1, 0, 1, 2)]
+    pieces = [listen(a, b)[0] for a, b in zip(marks, marks[1:], strict=False)]
+    mistakes = [pieces[:k].count(after) + pieces[k:].count(before) for k in range(5)]
+    best = min(range(5), key=lambda k: (mistakes[k], abs(k - 2)))
+    low = max(0, marks[best] - 3 * RATE)
+    part = samples[low : marks[best] + 3 * RATE]
+    short = RATE // 5
+    loudness = (part[: len(part) // short * short].reshape(-1, short) ** 2).mean(axis=1)
+    return low + int(np.argmin(loudness)) * short + short // 2
+
+
 def _language_runs(samples: np.ndarray, model, hindi_as_urdu: bool, usual: str) -> list[tuple[int, int, str]]:
     """Which language is spoken where, as (first sample, last sample, language).
 
@@ -154,14 +168,15 @@ def _language_runs(samples: np.ndarray, model, hindi_as_urdu: bool, usual: str) 
     half minute is checked. A language needs one main share, or a whole minute in a row, to be believed.
     """
     window = 30 * RATE
-    heard: list[tuple[str, float]] = []
-    for at in range(0, len(samples), window):
-        piece = samples[at : at + window]
+
+    def listen(begin: int, end: int) -> tuple[str, float]:
+        piece = samples[max(0, begin) : end]
         if len(piece) < 3 * RATE or np.abs(piece).max() < 0.01:
-            heard.append(("", 0.0))
-            continue
+            return "", 0.0
         language, sure, _ = model.detect_language(audio=piece)
-        heard.append(("ur" if language == "hi" and hindi_as_urdu else language, sure))
+        return ("ur" if language == "hi" and hindi_as_urdu else language), sure
+
+    heard = [listen(at, at + window) for at in range(0, len(samples), window)]
     weight: dict[str, float] = {}
     for language, sure in heard:
         if language:
@@ -187,11 +202,7 @@ def _language_runs(samples: np.ndarray, model, hindi_as_urdu: bool, usual: str) 
         if runs and runs[-1][2] == language:
             runs[-1] = (runs[-1][0], end, language)
         elif runs:
-            # Change over at the quietest moment nearby, not in the middle of a word.
-            low, step = max(0, begin - 5 * RATE), RATE // 5
-            near = samples[low : begin + 5 * RATE]
-            loudness = (near[: len(near) // step * step].reshape(-1, step) ** 2).mean(axis=1)
-            cut = low + int(np.argmin(loudness)) * step + step // 2
+            cut = _change_point(samples, begin, runs[-1][2], language, listen)
             runs[-1] = (runs[-1][0], cut, runs[-1][2])
             runs.append((cut, end, language))
         else:

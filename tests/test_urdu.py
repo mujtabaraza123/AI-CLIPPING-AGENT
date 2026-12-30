@@ -61,6 +61,20 @@ def test_sentences_without_full_stops():
     assert len(parts) >= 2 and all(p.closes for p in parts) and all(p.end - p.start <= 14 for p in parts)
 
 
+def test_a_breath_does_not_end_an_unmarked_urdu_sentence():
+    words, at = say("ہر شخص کو اپنے ملک میں آزادی سے", 0, gap=1.0)
+    more, at = say("رہنے کا حق حاصل ہے", at, gap=1.0)
+    last, _ = say("تعلیم سب کے لیے مفت ہوگی اور لازمی ہوگی یہ قانون ہے", at)
+    first, second, third = highlights.split_sentences(words + more + last)
+    assert not first.closes and not second.opens and second.closes and third.opens
+
+
+def test_words_that_cannot_begin_an_urdu_sentence():
+    assert highlights.lexicon.cannot_open("کے") and highlights.lexicon.cannot_open("ka")
+    assert highlights.lexicon.cannot_open("کیا", "جا") and not highlights.lexicon.cannot_open("کیا", "آپ")
+    assert not highlights.lexicon.cannot_open("میں") and not highlights.lexicon.cannot_open("tomorrow")
+
+
 def test_unclear_and_weak_urdu_openings_are_recognised():
     for text in ("لیکن یہ بات سچ ہے", "Lekin yeh baat sach hai", "کیونکہ ہم وہاں تھے"):
         assert highlights.Text(text) in highlights.lexicon.WEAK_START
@@ -216,7 +230,7 @@ def test_language_is_checked_all_along(heard, expected):
     runs = transcribe._language_runs(sound, model, True, "xx")
     assert [r[2] for r in runs] == [e[2] for e in expected] and runs[0][0] == 0 and runs[-1][1] == len(sound)
     for (_, end, _), (_, wanted, _) in zip(runs, expected, strict=True):
-        assert abs(end / 16000 - wanted) <= 5
+        assert abs(end / 16000 - wanted) <= 3
     assert all(a[1] == b[0] for a, b in zip(runs, runs[1:], strict=False))
 
 

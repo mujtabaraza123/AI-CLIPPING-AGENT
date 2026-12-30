@@ -217,8 +217,8 @@ EMOTION = Terms(
 )
 WEAK_START = Terms(
     r"and|but|so|or|because|which|that|then|also|um+|uh+|like|yeah|okay|ok|well|therefore|however|to|of|than|nor",
-    "اور|لیکن|تو|کیونکہ|مگر|یا|کہ|پھر|بلکہ|اس لئے|اس لیے|چنانچہ|جبکہ|حالانکہ|اچھا|ہاں",
-    "aur|lekin|to|toh|kyunke|magar|ya|ke|phir|balke|is liye|chunanche|jabke|halanke|acha|haan",
+    "اور|لیکن|تو|کیونکہ|مگر|یا|کہ|جس|جو|جسے|جن|جنہیں|پھر|بلکہ|اس لئے|اس لیے|چنانچہ|جبکہ|حالانکہ|اچھا|ہاں",
+    "aur|lekin|to|toh|kyunke|magar|ya|ke|jis|jo|jise|jin|phir|balke|is liye|chunanche|jabke|halanke|acha|haan",
     start=True,
 )
 # The viewer cannot know who or what is meant.
@@ -242,3 +242,22 @@ ROMAN_END = re.compile(
 
 def urdu_sentence_end(text: Text) -> bool:
     return bool((text.urdu and URDU_END.search(text.urdu)) or (text.is_roman and ROMAN_END.search(text.plain)))
+
+
+# Words that follow another word and so never begin a sentence. ("main/میں" is missing: it also means "I".)
+_NEVER_FIRST = {
+    urdu.normalize(w)
+    for w in """کے کا کی کو سے پر نے تک والا والی والے ہے ہیں ہو ہوں ہوا ہوئی ہوئے تھا تھی تھے گا گی گے گیا گئی گئے جا جائے جائیں جاتا جاتی جاتے
+    سکتا سکتی سکتے سکے سکیں رہا رہی رہے چکا چکی چکے دیا دی دیے لیا کریں کرتا کرتی کرتے کرنا چاہیے چاہئے""".split()
+} | {
+    urdu.roman_key(w)
+    for w in "ka ki ko se ne tak wala wali wale hai hain tha thi thay ga gi gay sakta sakti sakte jata jati jate raha rahi rahe".split()
+} - {"me"}  # fmt: skip
+
+
+def cannot_open(word: str, following: str = "") -> bool:
+    if urdu.has_urdu(word):
+        if urdu.normalize(word) in ("کیا", "کی", "کیے") and urdu.normalize(following)[:2] in ("جا", "گی", "گئ"):
+            return True  # "... is done", not the question word
+        return re.sub(r"\W", "", urdu.normalize(word)) in _NEVER_FIRST
+    return urdu.roman_key(word) in _NEVER_FIRST

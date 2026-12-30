@@ -80,6 +80,20 @@ def split_sentences(words: Iterable[Word]) -> list[Sentence]:
             current = []
     if current:
         runs.append(current)
+    # Recognised Urdu usually has no full stops. Then a pause ends a sentence only after a closing verb.
+    count = sum(len(run) for run in runs)
+    in_urdu = sum(urdu.has_urdu(w.text) for run in runs for w in run) > count / 2
+    any_urdu = in_urdu or urdu.is_roman_urdu(" ".join(w.text for run in runs for w in run))
+    unmarked = in_urdu and sum(bool(_END.search(w.text)) for run in runs for w in run) < count / 40
+
+    def barred(run: list[Word], k: int) -> bool:
+        return any_urdu and lexicon.cannot_open(run[k].text, run[k + 1].text if k + 1 < len(run) else "")
+
+    def finished_run(run: list[Word]) -> bool:
+        if _SOFT_END.search(run[-1].text):
+            return False  # a pause after a comma is a breath, not an end
+        return not unmarked or lexicon.urdu_sentence_end(Text(" ".join(w.text for w in run)))
+
     sentences: list[Sentence] = []
     for run in runs:
         opens = True
@@ -91,15 +105,19 @@ def split_sentences(words: Iterable[Word]) -> list[Sentence]:
             def quality(k: int, run: list[Word] = run) -> float:
                 gap = min(run[k].start - run[k - 1].end, PAUSE)
                 verb = lexicon.urdu_sentence_end(Text(" ".join(w.text for w in run[max(0, k - 8) : k])))
+                if barred(run, k):
+                    return gap - 1
                 return gap + (0.35 if _SOFT_END.search(run[k - 1].text) else 0) + (0.4 if verb else 0)
 
             cut = max(half, key=lambda k: (quality(k), k))
             finished = lexicon.urdu_sentence_end(Text(" ".join(w.text for w in run[:cut])))
+            finished = finished and not barred(run, cut)
             sentences.append(Sentence(run[:cut], opens, finished))
             run, opens = run[cut:], finished
-        # A pause after a comma is a breath, not an end.
-        sentences.append(Sentence(run, opens, not _SOFT_END.search(run[-1].text)))
+        sentences.append(Sentence(run, opens, finished_run(run)))
     for k in range(1, len(sentences)):
+        if barred(sentences[k].words, 0) and not _END.search(sentences[k - 1].text):
+            sentences[k - 1] = replace(sentences[k - 1], closes=False)
         if not sentences[k - 1].closes and sentences[k].opens:
             sentences[k] = replace(sentences[k], opens=False)
     return sentences

@@ -79,6 +79,17 @@ def parse_subtitles(text: str) -> list[Word]:
     return sorted(words, key=lambda w: w.start)
 
 
+def _join_hyphens(words: list[Word]) -> list[Word]:
+    """Whisper returns "thirty-eight" as "thirty" and "-eight"."""
+    joined: list[Word] = []
+    for word in words:
+        if joined and re.match(r"-\w", word.text) and word.start - joined[-1].end < 0.3:
+            last = joined.pop()
+            word = Word(last.start, word.end, last.text + word.text, min(last.prob, word.prob))
+        joined.append(word)
+    return joined
+
+
 def _load_whisper(name: str):
     from faster_whisper import WhisperModel
 
@@ -103,6 +114,7 @@ def _whisper(wav: Path, settings: TranscribeSettings, model) -> Transcript:
         for w in segment.words or []
         if w.word.strip()
     ]
+    words = _join_hyphens(words)
     return Transcript(f"whisper-{Path(settings.whisper_model).name}", info.language, words)
 
 

@@ -17,63 +17,29 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import requests
 
+from . import lexicon, urdu
 from .config import HighlightSettings
+from .dedupe import text_similarity
+from .lexicon import Text
 from .transcribe import Word
 
 log = logging.getLogger("clipagent.highlights")
 
 STEP = 0.1  # seconds per loudness value
 PAUSE = 0.6
-MAX_SENTENCE = 12.0
-
-CATEGORIES: dict[str, str] = {
-    "motivation": r"success|succeed\w*|fail\w*|dreams?|goals?|disciplin\w*|motivat\w*|never give up|believe|"
-    r"habits?|mindset|courage|persist\w*|hustle|winning|winners?|hard work",
-    "comedy": r"funny|hilarious|jokes?|laugh\w*|awkward|ridiculous|prank\w*|embarrass\w*|comedy|comedian",
-    "education": r"learn\w*|explain\w*|science|scientists?|research\w*|stud(?:y|ies)|history|facts?|"
-    r"experiments?|brain|teach\w*|students?|school",
-    "technology": r"ai|artificial intelligence|software|computers?|code|coding|robots?|apps?|algorithms?|"
-    r"internet|startups?|phones?|data|programm\w*",
-    "business": r"money|business|invest\w*|customers?|market\w*|sales|sell\w*|profits?|income|million\w*|"
-    r"billion\w*|company|companies|entrepreneurs?|price\w*",
-    "story": r"i remember|one day|suddenly|that night|when i was|years ago|the moment|my (?:father|mother|"
-    r"brother|sister|friend|wife|husband)|happened|grew up",
-    "health": r"health\w*|sleep\w*|exercise|workouts?|diet|food|doctors?|muscles?|calories|stress|anxiety",
-    "sports": r"games?|teams?|goals? scored|championship|match|players?|coach\w*|football|cricket|basketball|"
-    r"training|olympic\w*",
-    "entertainment": r"movies?|films?|music|songs?|actors?|celebrit\w*|famous|concerts?|album|netflix|show",
-}
-_CATEGORY = {name: re.compile(rf"\b(?:{pattern})\b", re.I) for name, pattern in CATEGORIES.items()}
-
-_HOOKS: list[tuple[re.Pattern, float, str]] = [
-    (re.compile(p, re.I), weight, reason)
-    for p, weight, reason in [
-        (r"\b(?:nobody|no one|never) (?:tells?|told|talks?|knows?|realizes?)\b", 0.7, "nobody-tells-you hook"),
-        (r"\b(?:secret|truth|mistakes?|the problem with|the reason|biggest|worst|best)\b", 0.5, "strong claim"),
-        (r"\b(?:what if|imagine|did you know|have you ever|guess what|listen)\b", 0.6, "direct invitation"),
-        (r"^(?:how|why|what|who|when|where|is|are|do|does|can|would|should)\b", 0.35, "opens with a question"),
-        (r"\b(?:you|your|you're)\b", 0.2, "speaks to the viewer"),
-        (r"\b(?:\d[\d,.]*%?|two|three|four|five|ten|hundred|thousand|million|billion)\b", 0.25, "uses a number"),
-        (r"\b(?:stop|don't|never|always|everyone|everything)\b", 0.3, "absolute wording"),
-        (r"\b(?:when i was|i remember|one day|years ago|the first time)\b", 0.45, "opens a story"),
-    ]
-]
-_EMOTION = re.compile(
-    r"\b(?:amazing|incredible|insane|crazy|shock\w*|unbelievable|love[ds]?|hate[ds]?|afraid|fear\w*|scared|"
-    r"terrif\w*|angry|cry|cried|crying|beautiful|dangerous|powerful|impossible|surpris\w*|suddenly|secret\w*|"
-    r"truth|lie[ds]?|lying|change[ds]? (?:my|your|everything)|die[ds]?|death|alive|wow|oh my god|literally|"
-    r"actually|wrong|huge|perfect|destroy\w*|lost|win|won|broke|heart\w*)\b",
-    re.I,
-)
-_WEAK_START = re.compile(r"^(?:and|but|so|or|because|which|that|then|also|um+|uh+|like|yeah|okay|well)\b", re.I)
-_FILLER = re.compile(r"\b(?:um+|uh+|erm|you know|i mean|kind of|sort of)\b", re.I)
+MAX_SENTENCE = 14.0
+SIMILAR_TEXT = 0.45
 _END = re.compile(r"[.!?\u2026\u06d4\u061f\u0964\u3002\uff01\uff1f][\"'\u201d\u2019)]*$")
+_ABBREVIATION = re.compile(r"^[\"'(]*(?:[A-Z]|Mr|Mrs|Ms|Dr|Prof|St|Gen|Col|Lt|Sr|Jr|vs|e\.g|i\.e)\.$")
+_SOFT_END = re.compile(r"[,;:\u060c\u061b\u2013\u2014-]$")
 _QUESTION = re.compile(r"[?\u061f\uff1f]")
 
 
 @dataclass(frozen=True)
 class Sentence:
     words: list[Word]
+    opens: bool = True  # begins where the speaker begins a sentence
+    closes: bool = True  # ends where the speaker ends one
 
     @property
     def start(self) -> float:
@@ -101,35 +67,62 @@ class Candidate:
 
 
 def split_sentences(words: Iterable[Word]) -> list[Sentence]:
-    sentences: list[Sentence] = []
+    """Split at full stops and pauses. A longer run is divided at its best comma or breath and marked as cut."""
+    runs: list[list[Word]] = []
     current: list[Word] = []
     for word in words:
-        if current and (word.start - current[-1].end > PAUSE or word.end - current[0].start > MAX_SENTENCE):
-            sentences.append(Sentence(current))
+        if current and word.start - current[-1].end > PAUSE:
+            runs.append(current)
             current = []
         current.append(word)
-        if _END.search(word.text):
-            sentences.append(Sentence(current))
+        if _END.search(word.text) and not _ABBREVIATION.search(word.text):
+            runs.append(current)
             current = []
     if current:
-        sentences.append(Sentence(current))
+        runs.append(current)
+    sentences: list[Sentence] = []
+    for run in runs:
+        opens = True
+        while run[-1].end - run[0].start > MAX_SENTENCE and len(run) > 1:
+            limit = run[0].start + MAX_SENTENCE
+            options = [k for k in range(1, len(run)) if run[k - 1].end <= limit] or [1]
+            half = [k for k in options if run[k - 1].end - run[0].start > MAX_SENTENCE / 3] or options
+
+            def quality(k: int, run: list[Word] = run) -> float:
+                gap = min(run[k].start - run[k - 1].end, PAUSE)
+                verb = lexicon.urdu_sentence_end(Text(" ".join(w.text for w in run[max(0, k - 8) : k])))
+                return gap + (0.35 if _SOFT_END.search(run[k - 1].text) else 0) + (0.4 if verb else 0)
+
+            cut = max(half, key=lambda k: (quality(k), k))
+            finished = lexicon.urdu_sentence_end(Text(" ".join(w.text for w in run[:cut])))
+            sentences.append(Sentence(run[:cut], opens, finished))
+            run, opens = run[cut:], finished
+        # A pause after a comma is a breath, not an end.
+        sentences.append(Sentence(run, opens, not _SOFT_END.search(run[-1].text)))
+    for k in range(1, len(sentences)):
+        if not sentences[k - 1].closes and sentences[k].opens:
+            sentences[k] = replace(sentences[k], opens=False)
     return sentences
 
 
 def classify(text: str) -> str:
-    hits = {name: len(pattern.findall(text)) for name, pattern in _CATEGORY.items()}
-    best = max(hits, key=hits.get)
-    return best if hits[best] else "general"
+    return _best_category(lexicon.category_hits(Text(text)))
 
 
-def _hook(sentence: str) -> tuple[float, list[str]]:
-    opening = " ".join(sentence.split()[:16])
+def _best_category(hits: dict[str, float]) -> str:
+    """One unclear word ("game", "show") is not enough to name a topic."""
+    best = max(hits, key=lambda name: hits[name], default="")
+    return best if best and hits[best] >= 0.8 else "general"
+
+
+def _hook(sentence: Text) -> tuple[float, list[str]]:
+    opening = Text(" ".join(sentence.plain.split()[:16]), sentence.is_roman)
     score, reasons = 0.0, []
-    for pattern, weight, reason in _HOOKS:
-        if pattern.search(opening):
+    for terms, weight, reason in lexicon.HOOKS:
+        if opening in terms:
             score += weight
             reasons.append(reason)
-    if _QUESTION.search(sentence) and "opens with a question" not in reasons:
+    if _QUESTION.search(sentence.plain) and "opens with a question" not in reasons:
         score += 0.3
         reasons.append("asks a question")
     return min(1.0, score), reasons
@@ -161,15 +154,37 @@ class _Audio:
 def _candidates(sentences: list[Sentence], audio: _Audio, settings: HighlightSettings) -> list[Candidate]:
     durations = sum(s.end - s.start for s in sentences)
     usual_pace = sum(len(s.words) for s in sentences) / max(durations, 1)
-    texts = [s.text for s in sentences]
+    plain = [s.text for s in sentences]
+    mostly_roman = urdu.is_roman_urdu(" ".join(plain))
+    texts = [Text(t, True if mostly_roman else None) for t in plain]
     hooks = [_hook(t) for t in texts]
+    emotions = [lexicon.EMOTION.count(t) for t in texts]
+    fillers = [lexicon.FILLER.count(t) for t in texts]
+    topics = [lexicon.category_hits(t) for t in texts]
+    weak = [t in lexicon.WEAK_START for t in texts]
+    unclear = [t in lexicon.UNCLEAR_START for t in texts]
     found = []
     for i, first in enumerate(sentences):
-        silence = 0.0
+        clean_start = 1.0
+        if not first.opens:
+            clean_start = 0.0
+        elif weak[i]:
+            clean_start = 0.2
+        elif unclear[i]:
+            clean_start = 0.4
+        # Words within the first three seconds: a slow or silent opening loses viewers.
+        early = sum(w.start < first.start + 3 for s in sentences[i : i + 3] for w in s.words)
+        quick = min(1.0, early / max(3 * usual_pace, 1))
+        silence, emotional, filler, count = 0.0, 0, 0, 0
+        hits: Counter[str] = Counter()
         for j in range(i, len(sentences)):
             last = sentences[j]
             if j > i:
                 silence += max(0.0, last.start - sentences[j - 1].end - 0.4)
+            emotional += emotions[j]
+            filler += fillers[j]
+            count += len(last.words)
+            hits.update(topics[j])
             # Breathing room, without cutting into the neighbouring words.
             start = max(first.start - 0.15, sentences[i - 1].end if i else 0.0, 0.0)
             end = min(last.end + 0.35, sentences[j + 1].start if j + 1 < len(sentences) else last.end + 0.35)
@@ -178,39 +193,64 @@ def _candidates(sentences: list[Sentence], audio: _Audio, settings: HighlightSet
                 break
             if length < settings.min_seconds:
                 continue
-            text = " ".join(texts[i : j + 1])
-            count = sum(len(s.words) for s in sentences[i : j + 1])
             hook, reasons = hooks[i]
-            emotional = len(_EMOTION.findall(text))
             emotion = min(1.0, emotional / max(count, 1) * 25)
             excitement = audio.excitement(start, end)
             pace = float(np.clip(0.5 + (count / length / max(usual_pace, 0.1) - 1), 0, 1))
-            clean_start = 0.0 if _WEAK_START.search(texts[i]) else 1.0
-            pause_after = j + 1 == len(sentences) or sentences[j + 1].start - last.end > PAUSE
-            clean_end = 1.0 if _END.search(texts[j]) or pause_after else 0.0
+            following = sentences[j + 1] if j + 1 < len(sentences) else None
+            if not last.closes:
+                clean_end = 0.0
+            elif following and following.start - last.end < PAUSE and (weak[j + 1] or not following.opens):
+                clean_end = 0.6  # the speaker carries straight on with the same thought
+            elif following and _QUESTION.search(plain[j]):
+                clean_end = 0.6  # the answer would be missing
+            else:
+                clean_end = 1.0
             ideal = 1 - min(1.0, abs(length - 32) / 32)
             score = (
-                0.30 * hook
-                + 0.20 * emotion
-                + 0.17 * excitement
-                + 0.10 * pace
-                + 0.10 * clean_start
-                + 0.08 * clean_end
-                + 0.05 * ideal
+                0.25 * hook * (0.6 + 0.4 * quick)
+                + 0.17 * emotion
+                + 0.15 * excitement
+                + 0.08 * pace
+                + 0.15 * clean_start
+                + 0.13 * clean_end
+                + 0.07 * ideal
             )
+            if not first.opens or not last.closes:
+                score *= 0.6  # half a sentence at either side: only when there is nothing better
             score -= 0.5 * max(0.0, silence / length - 0.1)
-            score -= min(0.15, len(_FILLER.findall(text)) / count)
+            score -= min(0.15, filler / count)
             reasons = list(reasons)
             if emotion > 0.4:
                 reasons.append("emotional wording")
             if excitement > 0.6:
                 reasons.append("energetic delivery")
-            if clean_start and clean_end:
+            if clean_start == 1 and clean_end == 1:
                 reasons.append("complete thought")
             found.append(
-                Candidate(round(start, 2), round(end, 2), text, texts[i], round(max(0.0, score), 4), "", reasons)
+                Candidate(
+                    round(start, 2),
+                    round(end, 2),
+                    " ".join(plain[i : j + 1]),
+                    _title_sentence(sentences[i : j + 1], texts[i : j + 1], hooks[i : j + 1], unclear[i : j + 1]),
+                    round(max(0.0, score), 4),
+                    _best_category(hits),
+                    reasons,
+                )
             )
     return found
+
+
+def _title_sentence(sentences: list[Sentence], texts: list[Text], hooks: list, unclear: list[bool]) -> str:
+    """The sentence that announces the clip best. The opening wins unless another one is clearly stronger."""
+    best, choice = -1.0, texts[0].plain
+    for k, (sentence, text) in enumerate(zip(sentences, texts, strict=True)):
+        words = len(sentence.words)
+        value = hooks[k][0] + (0.35 if k == 0 else 0) + (0.3 if 4 <= words <= 14 else 0)
+        value -= 0.5 * unclear[k] + 0.6 * (not sentence.opens) + 0.3 * (not sentence.closes) + (words < 3)
+        if value > best:
+            best, choice = value, text.plain
+    return choice
 
 
 def _wordless(duration: float, audio: _Audio, settings: HighlightSettings) -> list[Candidate]:
@@ -239,17 +279,36 @@ def overlaps(a: Candidate, b: Candidate) -> bool:
     return min(a.end, b.end) - max(a.start, b.start) > 1.0
 
 
-def _pick(candidates: list[Candidate], count: int, min_score: float, diversity: float = 0.06) -> list[Candidate]:
-    """Best first, without overlaps, with a growing handicap for categories already chosen."""
+def _pick(candidates: list[Candidate], count: int, min_score: float, diversity: float = 0.07) -> list[Candidate]:
+    """Best first, without overlaps or repeated wording, with a growing handicap for categories already chosen."""
     pool = [c for c in candidates if c.score >= min_score]
     chosen: list[Candidate] = []
     used: Counter[str] = Counter()
     while pool and len(chosen) < count:
         best = max(pool, key=lambda c: (c.score - diversity * used[c.category], -c.start))
+        # Speakers repeat themselves. Two clips with the same wording look like one posted twice.
+        if any(text_similarity(best.text, c.text) > SIMILAR_TEXT for c in chosen):
+            pool.remove(best)
+            continue
         chosen.append(best)
         used[best.category] += 1
         pool = [c for c in pool if not overlaps(c, best)]
     return chosen
+
+
+def _settle(clip: Candidate, words: list[Word], audio: _Audio, duration: float) -> Candidate:
+    """Move both cuts to the quietest moment nearby, so that no word is clipped by an imprecise timestamp."""
+
+    def quietest(low: float, high: float, otherwise: float) -> float:
+        a, b = int(np.ceil(low / STEP)), int(high / STEP)
+        part = audio.levels[a:b]
+        return (a + int(np.argmin(part)) + 0.5) * STEP if len(part) > 1 else otherwise
+
+    before = max((w.end for w in words if w.end <= clip.start + 0.05), default=0.0)
+    after = min((w.start for w in words if w.start >= clip.end - 0.05), default=duration)
+    start = quietest(max(before, clip.start - 0.35), clip.start + 0.1, clip.start)
+    end = quietest(clip.end - 0.2, min(after, clip.end + 0.4), clip.end)
+    return replace(clip, start=round(max(0.0, start), 2), end=round(min(end, duration), 2))
 
 
 def _refine_with_ollama(candidates: list[Candidate], settings: HighlightSettings) -> list[Candidate]:
@@ -304,10 +363,12 @@ def find_highlights(
         for c in _candidates(split_sentences(words), audio, settings)
     ]
     candidates = [c for c in candidates if c.end - c.start >= settings.min_seconds]
-    # Classifying is the slow part and only matters for windows that can still win.
-    candidates.sort(key=lambda c: -c.score)
-    candidates = [replace(c, category=classify(c.text)) for c in candidates[:2000]]
     if settings.ollama_url and candidates:
         shortlist = _pick(candidates, settings.clips_per_source * 3, 0.0)
         candidates = _refine_with_ollama(shortlist, settings)
-    return _pick(candidates, settings.clips_per_source, settings.min_score)
+    chosen = _pick(candidates, settings.clips_per_source, settings.min_score)
+    settled = [_settle(c, words, audio, duration) for c in chosen]
+    return [
+        s if settings.min_seconds <= s.end - s.start <= settings.max_seconds else c
+        for s, c in zip(settled, chosen, strict=True)
+    ]

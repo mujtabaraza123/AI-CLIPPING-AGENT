@@ -187,13 +187,76 @@ def test_wordless_and_silent_video():
 def test_long_transcript_is_fast():
     import time
 
-    words, duration = script(*[HOOK, DULL, TECH, DULL] * 150)
+    # Every paragraph has its own words: repeated ones are rightly dropped (see the next test).
+    rng = np.random.default_rng(1)
+    names = ["".join(rng.choice(list("bdklmnrst"), 3)) for _ in range(5000)]
+
+    def varied(text):
+        return " ".join(w if i % 3 else f"{w.rstrip('.?,')} {rng.choice(names)}" + w[-1:] * (w[-1] in ".?,") for i, w in enumerate(text.split()))
+
+    words, duration = script(*[varied(t) for t in [HOOK, DULL, TECH, DULL] * 150])
     started = time.time()
     assert (
         duration > 6000
         and len(highlights.find_highlights(words, flat(duration), duration, HighlightSettings())) == 5
     )
     assert time.time() - started < 20
+
+
+def test_repeated_passage_is_clipped_once():
+    words, duration = script(HOOK, DULL, TECH, DULL, HOOK, DULL, HOOK)
+    found = highlights.find_highlights(words, flat(duration), duration, HighlightSettings(min_seconds=10, max_seconds=30))
+    assert sum("fail a hundred times" in c.text for c in found) == 1
+
+
+def test_sentences_are_not_cut_in_the_middle():
+    long = "I remember that I went to see General Robert E. Lee, " + "who was a kind and patient man " * 6 + "and he said to me, "
+    words, at = say(long, 0.5)
+    more, _ = say("Never give up. That was all.", at)
+    parts = highlights.split_sentences(words + more)
+    assert not any(p.text.endswith("Robert E.") for p in parts)
+    assert parts[0].opens and not parts[0].closes and not parts[1].opens
+    said = next(i for i, p in enumerate(parts) if p.text.endswith("said to me,"))
+    assert not parts[said].closes and not parts[said + 1].opens  # a breath after a comma
+    assert parts[-1].opens and parts[-1].closes and parts[-1].text == "That was all."
+
+
+def test_openings_without_context_lose():
+    clear = "Nobody tells you the truth about money. I lost everything and I was afraid but that fear made me strong and careful. That is how it changed my life."
+    for bad in ("And nobody", "He says nobody"):
+        words, duration = script(DULL, clear.replace("Nobody", bad, 1), DULL, clear.replace("money", "health").replace("lost", "won"), DULL)
+        best = max(highlights.find_highlights(words, flat(duration), duration, CFG), key=lambda c: c.score)
+        assert best.text.startswith("Nobody")
+
+
+def test_one_ambiguous_word_is_no_topic():
+    assert highlights.classify("We put the game on the table and went home") == "general"
+    assert highlights.classify("The cricket team won the game") == "sports"
+    assert highlights.classify("Ai Weiwei went home") == "general" and highlights.classify("This AI writes") == "technology"
+
+
+def test_cuts_land_in_silence():
+    words, duration = script(DULL, HOOK, DULL)
+    levels = np.full(int(duration * 10) + 10, -60.0)
+    for w in words:  # the voice really starts and ends a little outside the recognised times
+        levels[int(w.start * 10 - 1) : int(w.end * 10 + 2)] = -20
+    clip = max(highlights.find_highlights(words, levels, duration, CFG), key=lambda c: c.score)
+    assert levels[int(clip.start * 10)] == -60 and levels[int(clip.end * 10)] == -60
+
+
+def test_titles():
+    def title(hook):
+        clip = highlights.Candidate(0, 20, hook, hook, 1, "general")
+        return metadata.describe(clip, "")["title"]
+
+    assert title("And now you know the truth.") == "Now you know the truth"
+    assert title("A gentleman over there will get up and say, we do not have any great men in the city of Philadelphia") == "A gentleman over there will get up and say"
+    assert title("word " * 15 + "of the in " + "tail " * 9).endswith("word\u2026")
+
+
+def test_whisper_hyphens():
+    words = [Word(0, 1, "thirty"), Word(1, 2, "-eight"), Word(5, 6, "-five"), Word(6, 7, "-")]
+    assert [w.text for w in transcribe._join_hyphens(words)] == ["thirty-eight", "-five", "-"]
 
 
 def test_non_latin_sentences_split():

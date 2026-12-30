@@ -112,3 +112,23 @@ Corrected:
 
 Tests (all against local pretend servers): expired and revoked tokens (with Google's real library), quota and rate
 limits, lost connections before and after every step, expired sessions, slow processing, duplicate prevention.
+
+## Task 3: Clip selection
+
+Measured on real speech: 28 minutes of the public-domain LibriVox lecture "Acres of Diamonds", recognised by Whisper.
+
+| Fault seen before | Now |
+|---|---|
+| Clips opened mid-sentence ("Sent there for the first time...") | Half sentences are marked and used only if nothing else exists |
+| Clips opened with an unexplained "He" or "And" | Marked down |
+| "Robert E." and commas counted as sentence ends | Handled |
+| Sheep farm labelled "sports" because of one unclear word | Unclear words count less than half |
+| A speaker repeating themselves gave near-identical clips | Compared by wording, only one is kept |
+| Titles cut in the middle ("...any great men in...") | Cut at a comma, or without loose small words; opening fillers removed |
+| 3.4 s analysis | 0.3 s |
+
+Both cuts also move to the quietest moment nearby. The vocabulary moved to `lexicon.py`.
+
+One test was changed, not weakened: `test_long_transcript_is_fast` repeated the same four paragraphs 150 times and
+wanted five clips. That contradicts the new rule against near-duplicates, so its text now varies. The number of clips
+and the time limit are the same, and a new test covers the repeated text.

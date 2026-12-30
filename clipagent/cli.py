@@ -14,7 +14,7 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, ingest, rights
+from . import __version__, cleanup, ingest, rights
 from .config import Settings, load_settings
 from .db import Database
 from .doctor import cmd_doctor, cmd_models
@@ -132,7 +132,11 @@ def cmd_approve(args, db: Database, settings: Settings) -> int:
     if settings.publishing.mode == "live" and not args.yes:
         clip = db.one("SELECT title FROM clips WHERE id=?", args.clip)
         print(f"This will really post clip {args.clip} ({clip['title'] if clip else '?'}) on {args.platform}.")
-        if not sys.stdin.isatty() or input("Type yes to continue: ").strip().lower() != "yes":
+        try:
+            sure = sys.stdin.isatty() and input("Type yes to continue: ").strip().lower() == "yes"
+        except EOFError:
+            sure = False
+        if not sure:
             print("Nothing was approved.")
             return 1
     number = service.approve(db, settings, args.clip, args.platform, privacy=args.privacy, scheduled_at=when)
@@ -164,6 +168,20 @@ def cmd_retry(args, db: Database, settings: Settings) -> int:
     if not JobQueue(db).retry(args.job):
         raise PermanentError("Only failed jobs can be retried, and a failed post needs a new approval instead")
     print(f"Job {args.job} queued again.")
+    return 0
+
+
+def cmd_cleanup(args, db: Database, settings: Settings) -> int:
+    files = cleanup.removable(db, settings)
+    if not files:
+        print("Nothing to delete: every file is still in use.")
+        return 0
+    for why, path in files:
+        print(f"{path.stat().st_size / 1e6:8.0f} MB  {why}: {path}")
+    if not args.yes:
+        print("\nNothing was deleted. To delete these files, run: clipagent cleanup --yes")
+        return 0
+    print(f"Freed {cleanup.remove(files) / 1e6:.0f} MB.")
     return 0
 
 
@@ -330,6 +348,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--url")
     p = add("retry", cmd_retry, "run a failed job again")
     p.add_argument("job", type=int)
+    p = add("cleanup", cmd_cleanup, "show files that are no longer needed, and delete them with --yes")
+    p.add_argument("--yes", action="store_true", help="really delete them")
     p = add("connect", cmd_connect, "connect YouTube, or check the Instagram credentials")
     p.add_argument("platform", choices=service.PLATFORMS)
     p = add("worker", cmd_worker, "process jobs until stopped")

@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from . import dedupe, highlights, ingest, media, metadata, rights
+from .cleanup import require_space
 from .config import Settings
 from .db import Database
 from .errors import PermanentError
@@ -73,6 +74,8 @@ class Pipeline:
             video = Path(source["path"])
             if media.probe(video).has_audio:
                 wav = self.settings.work_dir / f"audio_{source_id}.wav"
+                if not wav.exists():
+                    require_space(self.settings.work_dir, int(source["duration"] or 0) * 32_000)
                 if not wav.exists():  # kept while waiting for the Whisper model
                     media.extract_audio(video, wav)
                 levels = media.loudness_curve(wav)
@@ -175,6 +178,7 @@ class Pipeline:
             if clip is None or clip["status"] not in ("proposed", "failed"):
                 return
             source = self._source(clip["source_id"])
+            require_space(self.settings.clips_dir)
             edited = clip["captions"] is not None
             words = service.clip_captions(self.db, clip)
             result = render_clip(

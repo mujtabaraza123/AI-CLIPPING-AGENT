@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 import requests
 
 from . import media, rights
+from .cleanup import require_space
 from .config import Settings
 from .db import Database
 from .errors import ClipAgentError, DuplicateError, PermanentError, RetryLater
@@ -85,6 +86,7 @@ def add_file(db: Database, settings: Settings, path: Path, authorization_id: int
     settings.ensure_dirs()
     target = settings.sources_dir / f"{digest[:16]}{path.suffix.lower()}"
     part = target.with_name(f"{target.stem}.part{target.suffix}")
+    require_space(settings.sources_dir, path.stat().st_size)
     shutil.copyfile(path, part)
     part.replace(target)
     # A subtitle file next to the video is used instead of speech recognition.
@@ -179,6 +181,7 @@ def ingest_source(db: Database, settings: Settings, source_id: int) -> None:
     )
 
     settings.ensure_dirs()
+    require_space(settings.sources_dir, int(info.get("filesize_approx") or 0))
     height = settings.ingest.max_height
     _call_ytdlp(
         source["url"],

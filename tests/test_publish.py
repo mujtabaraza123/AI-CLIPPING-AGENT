@@ -496,6 +496,8 @@ def test_secret_files_are_private(tmp_path):
     assert path.read_text() == "y"
     if sys.platform == "win32":
         readers = subprocess.run(["icacls", str(path)], capture_output=True, text=True).stdout
-        assert readers.count(":(") == 1 and os.environ["USERNAME"].lower() in readers.lower(), readers
+        # The system and administrators can always read everything; ordinary users must not.
+        assert os.environ["USERNAME"].lower() in readers.lower(), readers
+        assert not re.search(r"\\Users:|Everyone:|Authenticated Users:", readers), readers
     else:
         assert path.stat().st_mode & 0o777 == 0o600

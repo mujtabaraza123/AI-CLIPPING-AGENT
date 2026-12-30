@@ -11,8 +11,9 @@ import pytest
 from conftest import CHANNEL, make_video
 from streamlit.testing.v1 import AppTest
 
-from clipagent import cli, ingest, media, rights, transcribe
+from clipagent import cleanup, cli, ingest, media, rights, transcribe
 from clipagent.errors import PermanentError
+from clipagent.jobs import enqueue
 from clipagent.pipeline import Pipeline
 from clipagent.publish import service
 
@@ -302,3 +303,42 @@ def test_dashboard_adds_authorization_and_video(db, home):
     next(t for t in app.text_input if t.label == "YouTube link").set_value("https://youtu.be/abcdefghijk")
     press(app, "Add video")
     assert db.one("SELECT * FROM sources")["external_id"] == "youtube:abcdefghijk"
+
+
+def test_cleanup_keeps_what_is_needed(db, home, settings, pipeline, file_auth, talk, capsys):
+    ingest.add_file(db, settings, talk, file_auth)
+    pipeline.worker().drain()
+    with db.tx() as con:  # a second clip of the same video
+        con.execute("INSERT INTO clips (source_id, start, end, score, category, text, title, description, status, created_at)"
+                    " VALUES (1, 0, 4, 1, 'general', 'x', 'Second', '', 'proposed', 0)")
+        enqueue(con, "render", con.execute("SELECT MAX(id) FROM clips").fetchone()[0])
+    pipeline.worker().drain()
+    clips = db.all("SELECT * FROM clips WHERE status='rendered'")
+    source = Path(db.one("SELECT path FROM sources")["path"])
+    assert len(clips) == 2 and cleanup.removable(db, settings) == []
+    service.reject(db, clips[0]["id"])
+    assert {p for _, p in cleanup.removable(db, settings)} == {Path(clips[0][k]) for k in ("path", "thumbnail", "srt")}
+    assert cli.main(["cleanup"]) == 0 and Path(clips[0]["path"]).exists()  # only a list
+    service.approve(db, settings, clips[1]["id"], "youtube")
+    assert cli.main(["cleanup", "--yes"]) == 0
+    assert not Path(clips[0]["path"]).exists() and Path(clips[1]["path"]).exists() and source.exists()
+    db.run("UPDATE publications SET status='published', mode='live'")
+    assert cli.main(["cleanup", "--yes"]) == 0
+    assert not source.exists() and Path(clips[1]["path"]).exists()
+    with pytest.raises(PermanentError):  # still remembered
+        ingest.add_file(db, settings, talk, file_auth)
+
+
+def test_full_disk_stops_early_with_a_clear_message(db, home, settings, pipeline, file_auth, video, monkeypatch):
+    ingest.add_file(db, settings, video, file_auth)
+    monkeypatch.setattr(cleanup.shutil, "disk_usage", lambda p: type("U", (), {"free": 5e8, "used": 0, "total": 1e9})())
+    pipeline.worker().drain()
+    assert db.one("SELECT * FROM sources")["status"] == "failed"
+    assert any("disk is full" in e.value and "What to do" in e.value for e in dashboard().error)
+
+
+def test_dashboard_shows_progress(db, home, settings, file_auth, video):
+    ingest.add_file(db, settings, video, file_auth)
+    db.run("UPDATE sources SET status='transcribing'")
+    (settings.work_dir / "speech_1.json").write_text('{"done": 2, "run": ["base", "", "", true, [0, 1, 2, 3, 4]]}')
+    assert any("part 3 of 4" in i.value for i in dashboard().info)

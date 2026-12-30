@@ -17,8 +17,10 @@ The YouTube Data API is free within a daily quota.
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and enable
    **YouTube Data API v3**. No billing account is needed.
-2. Set up the OAuth consent screen and add your own Google account as a test user.
-3. Create an OAuth client of type **Desktop app**, download its JSON file, and save it as
+2. Open **Google Auth Platform**, complete **Get started**, and add your own Google account under **Audience >
+   Test users**.
+3. Under **Clients**, create a client of type **Desktop app**. Download its JSON file at once (it cannot be downloaded
+   later) and save it as
    `secrets/youtube_client.json`.
 4. Connect. Google's own page opens in your browser:
 
@@ -56,7 +58,8 @@ clipagent connect instagram
 
 - Reels are always public. The API has no private option.
 - Tokens expire, usually after about 60 days. Then create a new one.
-- Meta retires old API versions; v24.0 is listed until February 2028. If requests fail for that reason, raise `instagram_api_version`.
+- Meta retires old API versions; v24.0 is listed until February 2028. If requests fail for that
+  reason, raise `instagram_api_version`.
 - Choose "Instagram API with **Facebook Login**". Meta allows direct file uploads only with it, not with
   "Instagram Login".
 

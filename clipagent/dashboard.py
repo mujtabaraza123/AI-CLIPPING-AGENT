@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import shutil
 import tempfile
 import time
 from datetime import datetime
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from clipagent import captions, ingest, rights
+from clipagent import captions, cleanup, ingest, rights
 from clipagent.config import load_settings
 from clipagent.db import Database
 from clipagent.errors import ClipAgentError
@@ -42,6 +43,11 @@ PAGE_SIZE = 8
 NAMES = {"youtube": "YouTube", "instagram": "Instagram"}
 
 
+WORKING = {
+    "ingesting": "fetching the video",
+    "transcribing": "listening to the speech. This is the longest step",
+    "analyzing": "looking for good moments",
+}
 STATES = {
     "approved": "approved, waiting to be posted",
     "uploading": "being posted now",
@@ -153,6 +159,8 @@ def overview() -> None:
         if row["status"] == "failed":
             st.write(f"**{plain(row['title']) or 'Video ' + str(row['id'])}** could not be processed.")
             show_problem(row["error"])
+        elif row["status"] in WORKING:
+            st.info(f"**{plain(row['title'])}**: {WORKING[row['status']]}{_progress(row['id'])}")
     if rows:
         table(rows, ("added",))
     else:
@@ -451,6 +459,31 @@ JOBS = {
 }
 
 
+def _disk() -> None:
+    st.subheader("Disk space")
+    st.write(f"{shutil.disk_usage(settings.home).free / 1e9:.0f} GB free.")
+    files = cleanup.removable(db, settings)
+    if not files:
+        st.caption("Nothing to clean up: every file is still in use.")
+        return
+    size = sum(path.stat().st_size for _, path in files) / 1e6
+    with st.expander(f"Clean up {len(files)} files ({size:.0f} MB)"):
+        st.write("Rejected clips, and the library copies of videos whose clips are all rejected or published.")
+        st.dataframe([{"file": p.name, "why": why} for why, p in files], hide_index=True, width="stretch")
+        sure = st.checkbox("Yes, delete these files for good")
+        if st.button("Delete files", disabled=not sure):
+            act(cleanup.remove, files, success="Files deleted. The records stay, so nothing is made twice.")
+
+
+def _progress(source_id: int) -> str:
+    """Long recordings are recognised in parts, and each finished part is on disk."""
+    try:
+        state = json.loads((settings.work_dir / f"speech_{source_id}.json").read_text(encoding="utf-8"))
+        return f" (part {state['done'] + 1} of {len(state['run'][-1]) - 1})"
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return ""
+
+
 def jobs() -> None:
     for job in db.all("SELECT * FROM jobs WHERE status='failed' ORDER BY id DESC LIMIT 20"):
         line, button = st.columns([3, 1])
@@ -459,6 +492,7 @@ def jobs() -> None:
             show_problem(job["error"])
         if job["kind"] != "publish" and button.button("Retry", key=f"retry{job['id']}"):
             act(JobQueue(db).retry, job["id"], success="Job queued again.")
+    _disk()
     st.subheader("Queue")
     table(
         db.all(

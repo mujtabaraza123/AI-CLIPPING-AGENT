@@ -212,3 +212,26 @@ Honest limits:
 - Roman captions are approximate: about 6 to 7 words in 10 come from a dictionary, the rest are spelled by rules and
   can look odd.
 - The vocabulary was written by hand and not reviewed by a native speaker or measured against real viewer numbers.
+
+## Task 1: Audit against the original requirements
+
+| Requirement | State | Gaps found and what was done |
+|---|---|---|
+| Mixed viral categories | Works | One unclear word decided the topic: fixed. English only: Urdu added |
+| Authorized YouTube videos | Works against stand-ins | A real download is untested: YouTube is blocked here |
+| Transcription, interesting moments | Works on real speech | Mid-sentence clips, wrong language, weak Urdu model, 2 GB memory: fixed |
+| Clipping, 9:16, captions | Works | Edit lists not allowed for Reels; no way to correct captions: fixed |
+| Shorts and Reels publishing | Works against pretend servers | See task 5. No real post was ever made |
+| Dashboard | Works | See task 7. Long videos showed no progress: added |
+| Queue, logs, recovery | Works | Hours of speech recognition were lost in a crash: now saved in parts. A killed program left its dashboard running: fixed |
+| Duplicate prevention | Works | Repeats inside one video: added |
+| (Not asked, but needed) Disk space | Was missing | Early stop on a full disk, `clipagent cleanup`, clean-up in the dashboard. Records stay, so nothing is made or posted twice |
+
+Still untested, and why: real YouTube download (blocked), real accounts and posts (forbidden without the owner),
+real camera footage with faces (only drawn and generated pictures were used), real viewers' reactions to the chosen
+moments, mixed Urdu-English inside one spoken sentence (no free recording found), several hours of use on a home PC.
+
+## Task 10
+
+`MY_PENDING_TASKS.md` written. The clicks in the Google and Meta consoles come from their help pages, found by search;
+they could not be tried without an account.

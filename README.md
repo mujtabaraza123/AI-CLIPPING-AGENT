@@ -11,38 +11,39 @@ authorized video -> transcript -> best moments -> 9:16 clip with captions -> you
 
 - **Rights first.** Each video needs a recorded authorization: your own channel or files, written permission,
   Creative Commons or public domain. Channel, video and licence are checked before anything is downloaded.
-- **Finds moments.** Whisper transcribes; clips are ranked by hook, wording, delivery and completeness, and
-  mixed across categories. A local Ollama model can refine the ranking (optional).
+- **Finds moments.** Whisper transcribes; clips are ranked by hook, wording, delivery and complete sentences, and
+  mixed across categories. English, Urdu, Roman Urdu and mixtures are supported. A local Ollama model can refine the ranking (optional).
 - **Makes clips.** 1080x1920, follows a steady face or uses a blurred background, word-by-word captions, opening
   title, even loudness, SRT file and thumbnail.
 - **Avoids repeats.** By video, file, time, wording and picture.
-- **Survives trouble.** Jobs are stored, retried and picked up again after a crash or an internet outage.
+- **Survives trouble.** Jobs are stored, retried and picked up again after a crash or an internet outage. Speech
+  recognition of long videos continues where it stopped.
 - **Posts only what you approve.** Until you change a setting, publishing is a rehearsal that sends nothing.
 
-## Install
+## Install and start
 
-You need Python 3.11 or newer and [FFmpeg](https://ffmpeg.org/download.html). For YouTube downloads also install
-[Deno](https://deno.com), which yt-dlp uses for some videos. All are free.
+New here? Follow [MY_PENDING_TASKS.md](MY_PENDING_TASKS.md).
+
+| | Once | Every time |
+|---|---|---|
+| Windows | double-click `setup-windows.bat` | double-click `start-windows.bat` |
+| Mac | in Terminal: `bash setup-mac.command` | double-click `start-mac.command` |
+
+The setup installs Python 3.13, FFmpeg and Deno if they are missing. All are free. If something does not work, run
+`clipagent doctor`; it checks everything and says what to do.
+
+On Linux, install Python 3.13 and FFmpeg, then:
 
 ```bash
-python -m venv .venv
+python3.13 -m venv .venv
 ```
 
 ```bash
-source .venv/bin/activate
+.venv/bin/pip install -e .
 ```
 
-On Windows, run `.venv\Scripts\activate` instead.
-
-```bash
-pip install -e .
-```
-
-```bash
-clipagent doctor
-```
-
-Whisper downloads its free model once, on first use.
+The commands below need the program's folder on the path: run `source .venv/bin/activate` first
+(Windows: `.venv\Scripts\activate`).
 
 ## Use
 
@@ -77,10 +78,12 @@ Settings: copy `config.example.toml` to `config.toml`. Publishing: see [docs/PUB
 - The program checks what YouTube reports about a video, but it cannot know whether your statement is true. You are
   responsible for having the rights. YouTube's terms also restrict downloading; for your own videos, exporting them
   from YouTube Studio and adding the files is the cleanest way.
-- Moments are ranked by English wording. For other languages, ranking relies mostly on delivery and structure, unless
-  you use Ollama.
+- Urdu speech uses a larger free model (1.6 GB). Even so, about one word in five was wrong in tests with real
+  recordings. Read Urdu captions before approving. Captions in English letters (`urdu_script = "roman"`) are
+  approximate. For other languages, ranking relies mostly on delivery and structure, unless you use Ollama.
 - PocketSphinx, the offline fallback, makes many mistakes. The dashboard marks clips that were made with it.
 - A score is an estimate from simple rules. It does not predict views.
+- Videos need space. `clipagent cleanup` lists files that are no longer needed; so does the dashboard.
 - The dashboard has no login. It only accepts connections from your own computer; keep it that way.
 
 ## Develop

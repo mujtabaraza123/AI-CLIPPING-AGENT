@@ -65,3 +65,19 @@ Newest phase last. All work happens on `ai-agent-development`; nothing is pushed
 - Streamlit: overview, rights and videos, review, publishing, jobs and logs. Bound to this computer only,
   because it has no login.
 - Tests: 146 passed.
+
+## Phase 8: Checks on the running application, documentation
+
+- `clipagent start` on a synthesized talk: file to finished clip in about 7 seconds without intervention.
+- Dashboard checked in Chromium. Fixed: every action jumped back to the first tab; cut-off button text.
+- A worker was killed with SIGKILL in the middle of a render. The next one finished the job; what the killed
+  attempt left behind is now removed.
+- Clean install in a new virtual environment from a fresh clone works.
+- Added `README.md`, `docs/PUBLISHING.md`, `config.example.toml`, `.env.example`.
+- Tests: 146 passed.
+
+## Not verified yet
+
+- Whisper with its real model (Hugging Face is blocked in the build environment).
+- A real YouTube download (YouTube is blocked, and no authorized video was named).
+- Real posts and account connections. These need the owner's accounts and explicit go-ahead.

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import shutil
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -111,8 +110,12 @@ def render_clip(
     spoken = captions.clip_words(words, start, start + duration)
     burn = bool((settings.captions and spoken) or (settings.hook_title and title))
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="render-", dir=target.parent) as folder:
-        work = Path(folder)  # ffmpeg runs here, so filter arguments never contain a user's path
+    # ffmpeg runs in this folder, so filter arguments never contain a user's path. Its name is fixed, so what a
+    # killed attempt left behind is removed by the next one.
+    work = target.parent / f".render-{target.stem}"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir()
+    try:
         script = captions.build_ass(spoken, settings, title, title_low=layout == "crop")
         (work / "captions.ass").write_text(script, encoding="utf-8")
         length = f"{duration:.3f}"
@@ -183,4 +186,6 @@ def render_clip(
         thumbnail = target.with_suffix(".jpg")
         shutil.move(work / "thumb.jpg", thumbnail)
         shutil.move(work / "out.mp4", target)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     return RenderResult(target, thumbnail, srt, layout)

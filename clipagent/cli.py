@@ -25,7 +25,10 @@ def _table(rows, columns: list[str]) -> None:
     if not rows:
         print("Nothing here yet.")
         return
-    cells = [[str(row[c] if row[c] is not None else "")[:60] for c in columns] for row in rows]
+    cells = [
+        [str(row[c] if row[c] is not None else "")[: None if c in ("path", "remote_url") else 60] for c in columns]
+        for row in rows
+    ]
     widths = [max(len(c), *(len(r[i]) for r in cells)) for i, c in enumerate(columns)]
     for line in [columns, ["-" * w for w in widths], *cells]:
         print("  ".join(value.ljust(width) for value, width in zip(line, widths, strict=True)).rstrip())

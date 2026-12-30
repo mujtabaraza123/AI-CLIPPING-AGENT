@@ -1,0 +1,45 @@
+# Copy to config.toml and change what you need. These are the defaults.
+# Credentials do not belong here; see docs/PUBLISHING.md.
+
+home = "data"                      # videos, clips, database and logs
+
+[ingest]
+max_duration_minutes = 240
+max_height = 1080
+discover_max_new = 3               # new videos taken per check of a watched channel
+discover_every_hours = 6.0
+
+[transcribe]
+backend = "auto"                   # auto, whisper or pocketsphinx
+whisper_model = "base"             # tiny, base, small, medium, large-v3, or a folder with a model
+language = ""                      # empty: detect. With "en", PocketSphinx steps in while Whisper is missing
+
+[highlights]
+clips_per_source = 5
+min_seconds = 15.0
+max_seconds = 58.0
+min_score = 0.35                   # lower: more clips, weaker ones included
+ollama_url = ""                    # optional local AI ranking, for example "http://localhost:11434"
+ollama_model = "llama3.2:3b"
+
+[render]
+layout = "auto"                    # auto: follow a steady face, else blurred background. Or: blur, crop
+width = 1080
+height = 1920
+fps = 30
+crf = 20                           # lower: better quality, larger files
+preset = "veryfast"
+captions = true
+hook_title = true
+font = "Arial"
+font_size = 84
+highlight_color = "#FFE600"
+
+[publishing]
+mode = "dry_run"                   # off, dry_run (nothing is sent) or live
+youtube_privacy = "private"        # private, unlisted or public
+youtube_made_for_kids = false
+max_per_day = 3                    # per platform
+min_gap_minutes = 60
+instagram_api_base = "https://graph.facebook.com"
+instagram_api_version = "v24.0"

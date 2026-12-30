@@ -63,7 +63,8 @@ def describe(candidate: Candidate, source_title: str) -> dict[str, str]:
         title = hook if len(hook.split()) >= 3 else clean(candidate.text)
     title = shorten(title or clean(source_title) or "Highlight", TITLE_LIMIT)
     title = title[:1].upper() + title[1:]
-    lines = [shorten(clean(candidate.text), 300)] if candidate.text else []
+    excerpt = shorten(clean(candidate.text), 300)
+    lines = [excerpt[:1].upper() + excerpt[1:]] if excerpt else []
     if source_title:
         lines.append(f"From: {clean(source_title)}")
     tags = dict.fromkeys([*_TAGS[candidate.category], *keywords(candidate.text)])

@@ -35,6 +35,7 @@ settings.ensure_dirs()
 _logging(str(settings.logs_dir))
 db = Database(settings.db_path)
 MODE = settings.publishing.mode
+NAMES = {"youtube": "YouTube", "instagram": "Instagram"}
 
 
 def act(function, *args, success: str, **kwargs) -> None:
@@ -74,7 +75,7 @@ def sidebar() -> None:
     (st.sidebar.error if MODE == "live" else st.sidebar.info)(text)
     for platform in service.PLATFORMS:
         missing = service.make_publisher(platform, settings).missing()
-        st.sidebar.caption(f"{platform.title()}: {'not connected' if missing else 'connected'}")
+        st.sidebar.caption(f"{NAMES[platform]}: {'not connected' if missing else 'connected'}")
     if st.sidebar.button("Refresh", width="stretch"):
         st.rerun()
 
@@ -190,7 +191,7 @@ def add_videos() -> None:
                 act(ingest.add_youtube, db, url, chosen, success="Video added to the queue.")
         st.subheader("Active authorizations")
         for a in active:
-            row = st.columns([5, 1])
+            row = st.columns([3, 1])
             row[0].write(
                 f"**{names[a['id']]}** · {a['video_id'] or a['channel_id'] or 'local files'}"
                 f"{' · watched' if a['watch'] else ''}"
@@ -202,7 +203,7 @@ def add_videos() -> None:
 def _approval(clip) -> None:
     posts = {p["platform"]: p for p in db.all("SELECT * FROM publications WHERE clip_id=?", clip["id"])}
     for post in posts.values():
-        st.caption(f"{post['platform'].title()}: {post['status'].replace('_', ' ')}")
+        st.caption(f"{NAMES[post['platform']]}: {post['status'].replace('_', ' ')}")
     platforms = [
         p
         for p in service.PLATFORMS
@@ -212,7 +213,7 @@ def _approval(clip) -> None:
         return
     key = clip["id"]
     cols = st.columns(2)
-    platform = cols[0].selectbox("Platform", platforms, key=f"platform{key}", format_func=str.title)
+    platform = cols[0].selectbox("Platform", platforms, key=f"platform{key}", format_func=NAMES.get)
     if platform == "youtube":
         choices = ["private", "unlisted", "public"]
         privacy = cols[1].selectbox(
@@ -226,7 +227,7 @@ def _approval(clip) -> None:
         picked = st.datetime_input("When", key=f"when{key}")
         at = picked.timestamp() if picked else None
     ready = MODE != "live" or st.checkbox(
-        f"Yes, really post this clip on {platform.title()} ({privacy})", key=f"sure{key}{platform}{privacy}"
+        f"Yes, really post this clip on {NAMES[platform]} ({privacy})", key=f"sure{key}{platform}{privacy}"
     )
     if st.button(
         "Approve" if MODE == "live" else "Approve (dry run)",
@@ -242,7 +243,7 @@ def _approval(clip) -> None:
             platform,
             privacy=privacy,
             scheduled_at=at,
-            success=f"Clip {key} approved for {platform.title()}.",
+            success=f"Clip {key} approved for {NAMES[platform]}.",
         )
 
 
@@ -306,16 +307,16 @@ def publishing() -> None:
     for post in posts:
         if post["status"] == "needs_review":
             with st.container(border=True):
-                st.error(f"Is **{post['title']}** already on {post['platform'].title()}? {post['error'] or ''}")
+                st.error(f"Is **{post['title']}** already on {NAMES[post['platform']]}? {post['error'] or ''}")
                 yes, no = st.columns(2)
                 if yes.button("Yes, it is online", key=f"online{post['id']}"):
                     act(service.resolve, db, post["id"], True, success="Marked as published.")
                 if no.button("No, it is not there", key=f"offline{post['id']}"):
                     act(service.resolve, db, post["id"], False, success="You can approve the clip again.")
         elif post["status"] == "approved":
-            line, button = st.columns([5, 1])
+            line, button = st.columns([3, 1])
             line.write(
-                f"Waiting: **{post['title']}** on {post['platform'].title()} ({post['mode']})"
+                f"Waiting: **{post['title']}** on {NAMES[post['platform']]} ({post['mode']})"
                 f"{', ' + when(post['scheduled_at']) if post['scheduled_at'] else ''}"
             )
             if button.button("Cancel", key=f"cancel{post['id']}"):
@@ -332,7 +333,7 @@ def publishing() -> None:
 
 def jobs() -> None:
     for job in db.all("SELECT * FROM jobs WHERE status='failed' ORDER BY id DESC LIMIT 20"):
-        line, button = st.columns([5, 1])
+        line, button = st.columns([3, 1])
         line.write(f"**{job['kind']} {job['target_id']}** failed: {job['error']}")
         if job["kind"] != "publish" and button.button("Retry", key=f"retry{job['id']}"):
             act(JobQueue(db).retry, job["id"], success="Job queued again.")
@@ -356,9 +357,11 @@ def jobs() -> None:
 
 
 sidebar()
+# The container is always there: if it came and went, the tabs below would be rebuilt and jump to the first.
+notice = st.container()
 if "flash" in st.session_state:
     level, message = st.session_state.pop("flash")
-    getattr(st, level)(message)
+    getattr(notice, level)(message)
 for tab, page in zip(
     st.tabs(["Overview", "Add videos", "Review", "Publishing", "Jobs and logs"]),
     (overview, add_videos, review, publishing, jobs),

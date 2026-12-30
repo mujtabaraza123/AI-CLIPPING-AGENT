@@ -76,8 +76,17 @@ Newest phase last. All work happens on `ai-agent-development`; nothing is pushed
 - Added `README.md`, `docs/PUBLISHING.md`, `config.example.toml`, `.env.example`.
 - Tests: 146 passed.
 
+## Phase 9: Real Whisper model
+
+- The owner allowed Hugging Face in the build environment, so Whisper `base` ran for real: the 63-word demo talk
+  was transcribed without mistakes in 4 seconds, and the clip was rendered from it.
+- Found only by this run: faster-whisper 1.2.1 fails with PyAV 19 when it is given a file, so transcription would
+  have failed on every new install. The samples are now passed directly, without PyAV.
+- Fixed: a worker stuck in a job ignored every stop signal. The second one now quits at once.
+- Tests: 148 passed, including the real-model test (`CLIPAGENT_TEST_WHISPER=1`; skipped by default).
+
 ## Not verified yet
 
-- Whisper with its real model (Hugging Face is blocked in the build environment).
-- A real YouTube download (YouTube is blocked, and no authorized video was named).
+- A real YouTube download (YouTube is blocked in the build environment, and no authorized video was named).
 - Real posts and account connections. These need the owner's accounts and explicit go-ahead.
+- Quality of the chosen moments on real long videos. So far only short synthesized talks were used.

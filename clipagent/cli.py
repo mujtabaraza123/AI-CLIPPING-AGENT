@@ -223,8 +223,15 @@ def cmd_connect(args, db: Database, settings: Settings) -> int:
 def cmd_worker(args, db: Database, settings: Settings) -> int:
     pipeline = Pipeline(db, settings)
     worker = pipeline.worker()
+
+    def stop(number, _frame) -> None:
+        """First signal: finish the current job. Second: quit at once; the job is recovered at the next start."""
+        worker.stop.set()
+        signal.signal(number, signal.SIG_DFL)
+        print("Stopping after the current job. Press Ctrl+C again to quit now.", file=sys.stderr)
+
     for name in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(name, lambda *_: worker.stop.set())
+        signal.signal(name, stop)
     if getattr(args, "once", False):
         pipeline.schedule_discovery()
         print(f"Processed {worker.drain()} jobs.")

@@ -1,6 +1,9 @@
 """The whole path on real media: synthesized speech in, captioned vertical clips out."""
 
+import signal
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -145,6 +148,25 @@ def test_command_line(db, home, settings, tmp_path, capsys, monkeypatch):
     monkeypatch.setattr("sys.stdin", open("/dev/null"))
     assert cli.main(["approve", "1", "youtube"]) == 1  # live mode needs a typed yes
     assert db.one("SELECT * FROM publications")["mode"] == "dry_run"
+
+
+def test_second_signal_stops_a_stuck_worker(db, home, file_auth, settings, video):
+    ingest.add_file(db, settings, video, file_auth)
+    code = ("import time; from clipagent import cli, ingest\n"
+            "def stuck(*a): print('stuck', flush=True); time.sleep(60)\n"
+            "ingest.ingest_source = stuck; cli.main(['worker'])")
+    worker = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        assert worker.stdout.readline() == b"stuck\n"
+        worker.terminate()
+        time.sleep(0.5)
+        assert worker.poll() is None  # the current job may still finish
+        worker.terminate()
+        assert worker.wait(5) == -signal.SIGTERM
+    finally:
+        worker.kill()
+        worker.stdout.close()
+    assert db.one("SELECT * FROM jobs")["status"] == "running"  # taken over once its lease ends
 
 
 def dashboard():

@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -87,9 +88,10 @@ def test_unknown_whisper_model_is_permanent(tmp_path):
         transcribe.transcribe(tmp_path / "x.wav", TranscribeSettings(whisper_model="nope"))
 
 
-def test_whisper_adapter(monkeypatch, tmp_path):
+def test_whisper_adapter(monkeypatch, speech):
     class Model:
-        def transcribe(self, path, **kw):
+        def transcribe(self, samples, **kw):
+            assert samples.dtype == np.float32 and samples.ndim == 1 and 0.05 < abs(samples).max() <= 1
             assert kw["word_timestamps"] and kw["language"] is None
             words = [
                 SimpleNamespace(start=0.0, end=0.5, word=" Hi", probability=0.9),
@@ -100,8 +102,16 @@ def test_whisper_adapter(monkeypatch, tmp_path):
             )
 
     monkeypatch.setattr(transcribe, "_load_whisper", lambda name: Model())
-    result = transcribe.transcribe(tmp_path / "x.wav", TranscribeSettings())
+    result = transcribe.transcribe(speech, TranscribeSettings())
     assert result == Transcript("whisper-base", "en", [Word(0.0, 0.5, "Hi", 0.9)])
+
+
+@pytest.mark.skipif(not os.environ.get("CLIPAGENT_TEST_WHISPER"), reason="set CLIPAGENT_TEST_WHISPER=1 (downloads a model)")
+def test_real_whisper(speech):
+    result = transcribe.transcribe(speech, TranscribeSettings())
+    assert result.backend == "whisper-base" and result.language == "en"
+    assert "you will fail many times before you" in " ".join(w.text for w in result.words).lower()
+    assert 1.5 < result.words[0].start < 2.6
 
 
 def say(text, start, pace=0.35, gap=0.8):

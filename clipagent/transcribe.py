@@ -18,6 +18,8 @@ import wave
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import numpy as np
+
 from .config import TranscribeSettings
 from .errors import ClipAgentError, PermanentError, RetryLater
 
@@ -84,8 +86,12 @@ def _load_whisper(name: str):
 
 
 def _whisper(wav: Path, settings: TranscribeSettings, model) -> Transcript:
+    # The samples are passed directly. Given a path, faster-whisper decodes it with PyAV, whose newer versions
+    # it does not support, and the file already has the right format.
+    with wave.open(str(wav)) as handle:
+        samples = np.frombuffer(handle.readframes(handle.getnframes()), dtype=np.int16).astype(np.float32) / 32768
     segments, info = model.transcribe(
-        str(wav),
+        samples,
         language=settings.language or None,
         word_timestamps=True,
         vad_filter=True,

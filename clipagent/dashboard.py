@@ -106,7 +106,7 @@ def sidebar() -> None:
     if alive:
         st.sidebar.success("Worker is running")
     else:
-        st.sidebar.warning("Worker is stopped, so videos are not processed. Start the program with its start script.")
+        st.sidebar.warning("Worker is stopped: videos are not processed. Use the start script.")
     for platform in service.PLATFORMS:
         missing = service.make_publisher(platform, settings).missing()
         st.sidebar.caption(f"{NAMES[platform]}: {'not connected' if missing else 'connected'}")

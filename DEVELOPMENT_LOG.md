@@ -132,3 +132,14 @@ Both cuts also move to the quietest moment nearby. The vocabulary moved to `lexi
 One test was changed, not weakened: `test_long_transcript_is_fast` repeated the same four paragraphs 150 times and
 wanted five clips. That contradicts the new rule against near-duplicates, so its text now varies. The number of clips
 and the time limit are the same, and a new test covers the repeated text.
+
+## Task 7: Dashboard
+
+- A DRY RUN / LIVE MODE / PUBLISHING IS OFF label is at the top of every page.
+- Captions can be corrected as text. Timing is kept, and the video is made again. The same now happens when the title
+  changes, because it is burned into the video (before, the video kept the old title: a flaw).
+- An edit made while a clip is being rendered is not lost. Approved clips are locked.
+- Errors appear in plain words with a next step; the technical text is one click away. No stack traces.
+- Review shows counts per state and eight clips per page, so many clips do not fill the memory.
+- Checked in a real browser (Chromium) with clips made from real speech.
+- Commit 2b3eb0c was pushed before its full test run, by mistake. The run was made right after it and passed.

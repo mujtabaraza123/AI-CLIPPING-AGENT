@@ -278,3 +278,7 @@ Full test suite with the real Whisper model included: 229 passed, none skipped.
   the check's time limit. The check and the program now use 127.0.0.1.
 - With the Mac's voice, two tests failed because they assumed the other voice: the number of clips, and that a longer
   word leaves the caption lines unchanged. Corrected in the tests, with the same strictness; the program was right.
+- Intel Mac (run 52764594975): the setup script did not finish in 40 minutes. Homebrew no longer has ready-made parts
+  for Intel Macs and builds each one from source. The Mac setup now takes Python, FFmpeg and Deno ready-made from
+  conda-forge (free), on every Mac, into the folder `.tools`. No Homebrew and no Mac password are needed any more.
+  Rehearsed on Linux with the Linux parts, in a folder with a space in its name: 50 seconds.

@@ -1,13 +1,9 @@
 # Shared by the setup and start scripts.
 export PYTHONUTF8=1
+TOOLS="$PWD/.tools"
 
 find_tools() {
-  # Homebrew lives in different places on Apple and Intel Macs, and double-clicked scripts do not know either.
-  for folder in /opt/homebrew /usr/local; do
-    [ -x "$folder/bin/brew" ] && PATH="$folder/bin:$PATH"
-    [ -x "$folder/opt/ffmpeg-full/bin/ffmpeg" ] && PATH="$folder/opt/ffmpeg-full/bin:$PATH"
-  done
-  export PATH
+  export PATH="$TOOLS/env/bin:$PATH"
   hash -r
 }
 

@@ -13,32 +13,32 @@ stop() {
 echo "Clip agent setup. This takes about 5 to 20 minutes."
 
 echo
-echo "Step 1 of 4: Homebrew, Python and FFmpeg"
+echo "Step 1 of 4: Python, FFmpeg and Deno"
+# These go into the folder .tools here, not into the Mac's own folders, so no password is needed. They come ready-made
+# from conda-forge, a free community collection. (Homebrew builds them from source on Intel Macs, which takes hours.)
 find_tools
-if ! command -v brew >/dev/null; then
-  stop "Homebrew (a free installer for Mac) is missing. Open https://brew.sh, copy the one line shown there into Terminal, press Enter, and wait until it finishes. Then run this script again."
+if ! { [ -x "$TOOLS/env/bin/python3.13" ] && [ -x "$TOOLS/env/bin/deno" ] && ffmpeg_ok; }; then
+  case "$(uname -m)" in
+    arm64) platform=osx-arm64 sum=9288bb5412a65b1f71ee0651292750fe53c91bd49561707a5d4d164d6afdeb6f ;;
+    x86_64) platform=osx-64 sum=535116f6c9ef426f43ca9500615954951fc6f0664f98d43f0d20bc02d6ee8acf ;;
+    *) stop "This kind of Mac is not supported." ;;
+  esac
+  mkdir -p "$TOOLS" || stop "This folder cannot be written to. Move it to your Documents folder and run this again."
+  installer="$TOOLS/micromamba.tar.bz2"
+  curl --fail --location --silent --show-error --retry 3 --output "$installer" \
+    "https://conda.anaconda.org/conda-forge/$platform/micromamba-2.10.0-1.tar.bz2" ||
+    stop "The download failed. Check your internet connection and run this again."
+  echo "$sum  $installer" | shasum -a 256 -c - >/dev/null ||
+    stop "The downloaded installer is damaged. Run this again."
+  tar -xjf "$installer" -C "$TOOLS" bin/micromamba || stop "The installer could not be unpacked. Is the disk full?"
+  "$TOOLS/bin/micromamba" create --yes --quiet --no-rc --root-prefix "$TOOLS/cache" --prefix "$TOOLS/env" \
+    --override-channels --channel conda-forge python=3.13 "ffmpeg=*=gpl*" deno ||
+    stop "Python, FFmpeg and Deno could not be installed. Check your internet connection and run this again."
+  rm -rf "$TOOLS/cache" "$installer"
+  hash -r
 fi
-export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
-PYTHON="$(command -v python3.13)"
-if [ -z "$PYTHON" ]; then
-  # Exactly 3.13: every part of the program has a ready-made package for it.
-  brew install python@3.13 || stop "Python could not be installed. Check your internet connection and run this again."
-  find_tools
-  PYTHON="$(command -v python3.13)"
-fi
-[ -n "$PYTHON" ] || stop "Python 3.13 was not found after its installation."
-
-if ! ffmpeg_ok; then
-  command -v ffmpeg >/dev/null || brew install ffmpeg
-  find_tools
-fi
-if ! ffmpeg_ok; then
-  echo "This FFmpeg cannot write captions. Installing the full version ..."
-  brew install ffmpeg-full
-  find_tools
-fi
-ffmpeg_ok || stop "No FFmpeg with caption support could be installed."
-command -v deno >/dev/null || brew install deno || echo "Deno was skipped. Only some YouTube videos need it."
+ffmpeg_ok || stop "FFmpeg does not work on this Mac. macOS 11 or newer is needed."
+PYTHON="$TOOLS/env/bin/python3.13"
 
 echo
 echo "Step 2 of 4: the clip agent"

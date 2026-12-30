@@ -18,10 +18,8 @@ Download this file and unzip it into your Documents folder:
 **Mac**
 
 1. Open the **Terminal** app. Type `bash` and a space, drag `setup-mac.command` into the window, and press Enter.
-2. If it says Homebrew is missing, open <https://brew.sh>, copy the one line shown there into Terminal, press Enter,
-   and wait. It asks for your Mac password; type it only there. Then repeat step 1.
-3. Type `y` when it asks about Urdu.
-4. Wait for **SETUP FINISHED**.
+2. Type `y` when it asks about Urdu.
+3. Wait for **SETUP FINISHED**.
 
 If a line starts with `[PROBLEM]`, do what stands below it and run the setup again.
 

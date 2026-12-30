@@ -29,7 +29,7 @@ New here? Follow [MY_PENDING_TASKS.md](MY_PENDING_TASKS.md).
 | Windows | double-click `setup-windows.bat` | double-click `start-windows.bat` |
 | Mac | in Terminal: `bash setup-mac.command` | double-click `start-mac.command` |
 
-The setup installs Python 3.13, FFmpeg and Deno if they are missing. All are free. If something does not work, run
+The setup installs Python 3.13, FFmpeg and Deno. All are free. On a Mac they stay inside the program's folder. If something does not work, run
 `clipagent doctor`; it checks everything and says what to do.
 
 On Linux, install Python 3.13 and FFmpeg, then:

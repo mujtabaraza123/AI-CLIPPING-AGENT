@@ -95,3 +95,15 @@ def check_youtube(auth: Row, *, video_id: str, channel_id: str | None, license_n
                           f" but this video belongs to {channel_id or 'an unknown channel'}")
     if auth["kind"] == "creative_commons" and "creative commons" not in (license_name or "").lower():
         raise RightsError("YouTube does not mark this video as Creative Commons")
+
+
+def credit_line(auth: Row, source: Row) -> str:
+    """Credit appended to every post. It is not part of the editable description, so it cannot get lost."""
+    if auth["attribution"]:
+        return auth["attribution"]
+    if auth["kind"] == "creative_commons":
+        return (f'Original: "{source["title"]}" by {source["channel_name"] or auth["holder"]}, {source["url"]}.'
+                " Used under the Creative Commons Attribution licence; shortened and reformatted.")
+    if auth["kind"] == "permission":
+        return f"Used with permission of {auth['holder']}."
+    return ""

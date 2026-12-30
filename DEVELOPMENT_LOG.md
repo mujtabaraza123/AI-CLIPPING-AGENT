@@ -24,3 +24,14 @@ Newest phase last. All work happens on `ai-agent-development`; nothing is pushed
 - `dedupe`: sources by video ID and file hash; clips by time overlap, wording and picture.
 - Decision: OpenCV is pinned below 5 because version 5 dropped the bundled face detector.
 - Tests: 64 passed. The real yt-dlp was run against the blocked network and was classified as offline.
+
+## Phase 3: Transcription, highlights and metadata
+
+- `transcribe`: supplied subtitles, then Whisper, then PocketSphinx (offline, English only).
+- `highlights`: every run of whole sentences is scored on hook, wording, delivery and completeness, with a
+  handicap for repeated categories so the mix stays varied. Optional local Ollama re-ranking.
+- `metadata`: titles, descriptions and hashtags from the spoken words.
+- Fixed while testing: loudness scores saturated on videos without speech, so the loudest part was not found;
+  short AI titles were discarded.
+- Tests: 79 passed. PocketSphinx ran on real synthesized speech. Whisper's adapter is tested with a stand-in
+  model because its weights could not be downloaded here.

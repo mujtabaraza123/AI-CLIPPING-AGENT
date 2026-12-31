@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from functools import lru_cache
 
 ARABIC = "\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufeff"
 _LETTER = re.compile(rf"[{ARABIC}]")
@@ -20,6 +21,7 @@ _SAME = str.maketrans(
 )
 
 
+@lru_cache(maxsize=50_000)
 def normalize(text: str) -> str:
     """One spelling for each Urdu word: no vowel marks, no Arabic look-alike letters."""
     return _MARKS.sub("", text).translate(_SAME).replace("ا\u0653", "آ")
@@ -54,6 +56,7 @@ _ALIASES = {
 }
 
 
+@lru_cache(maxsize=50_000)
 def roman_key(word: str) -> str:
     """The same key for the usual ways of spelling one Roman Urdu word."""
     word = re.sub(r"[^a-z]", "", word.lower())

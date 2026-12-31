@@ -413,3 +413,6 @@ folder it found). All five jobs on GitHub passed; Windows ran 308 tests.
 
 Mistake: commits c4ef904 and 93496ad also contained seven copies of public test logs (`log_*.txt`) from GitHub. They held
 no secrets and were removed in the next commit.
+
+GitHub's Intel Mac missed a speed limit once (commit 3f69bc5: 21.8 of 20 seconds for a 100-minute transcript; about 2
+seconds here) and passed on the next commit. The test was not loosened; repeated word conversions are now cached.

@@ -3,11 +3,14 @@
 Nothing is posted until you do all of this yourself:
 
 1. connect the account,
-2. set `mode = "live"` under `[publishing]` in `config.toml`,
+2. switch to LIVE at the left of the dashboard, or with `clipagent mode live`,
 3. approve each clip for each platform.
 
-Try it with the default `mode = "dry_run"` first. Approving a clip then writes what would be posted to
+Try it in DRY RUN first, which is the default. Approving a clip then writes what would be posted to
 `data/dry_run/`. Those rehearsal approvals never turn into real posts.
+
+The switch does not change `config.toml`. If you change `mode` there later, the file decides again, and `mode = "off"`
+always switches publishing off.
 
 Never share or commit the files in `secrets/`. Git ignores the folder. The program never asks for a password.
 
@@ -22,7 +25,8 @@ The YouTube Data API is free within a daily quota.
 3. Under **Clients**, create a client of type **Desktop app**. Download its JSON file at once (it cannot be downloaded
    later) and save it as
    `secrets/youtube_client.json`.
-4. Connect. Google's own page opens in your browser:
+   If the name is slightly wrong, the program notices and offers to correct it.
+4. Connect with the button at the left of the dashboard, or with this command. Google's own page opens:
 
 ```bash
 clipagent connect youtube
@@ -30,14 +34,26 @@ clipagent connect youtube
 
 The program may only upload. It cannot read, change or delete videos.
 
-- Uploads are private unless you choose otherwise.
-- While the consent screen is in "Testing", Google ends the connection after 7 days. Connect again, or publish the app.
+- Uploads are private unless you choose Unlisted or Public for a clip. Public needs a confirmation.
+- While the consent screen is in "Testing", Google ends the connection after 7 days. The dashboard tells you and
+  offers **Reconnect YouTube**.
 - Uploads through your own Google project can be public. (Until 2026, Google locked uploads from unaudited projects
   to private. Its current API description says this no longer applies.)
 - To disconnect, delete `secrets/youtube_token.json` and remove access in your
   [Google account](https://myaccount.google.com/permissions).
 
-## Instagram Reels
+### Posting times
+
+On the page **Publishing**, or with `clipagent schedule "12:30, 18:00"`. Clips approved "in my schedule" get the next free
+time. If the computer was off for more than two hours after a time, the clip moves to the next free time; several missed
+clips never go out together.
+
+## Instagram by hand
+
+Each clip on the page **Review** has **Open clip folder**, **Copy caption** and **Mark as posted by hand** (date and link).
+Posts recorded this way count like all others when repeats are avoided. The rest of this chapter is not needed then.
+
+## Instagram Reels by the program
 
 The content publishing API is free. It needs a professional (Business or Creator) Instagram account.
 

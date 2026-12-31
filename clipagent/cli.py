@@ -16,7 +16,7 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, cleanup, ingest, rights
+from . import __version__, cleanup, ingest, rights, watch
 from .config import Settings, load_settings
 from .db import Database
 from .doctor import cmd_doctor, cmd_models
@@ -25,7 +25,7 @@ from .explain import explain, explain_search
 from .jobs import OPEN_FAILURES, JobQueue
 from .logs import setup_logging
 from .pipeline import Pipeline
-from .publish import service
+from .publish import schedule, service
 from .quiet import harmless_messages
 
 
@@ -189,6 +189,34 @@ def cmd_mode(args, db: Database, settings: Settings) -> int:
     return 0
 
 
+def cmd_watch(args, db: Database, settings: Settings) -> int:
+    if args.stop:
+        watch.stop(db)
+        print("The folder is not watched any more.")
+        return 0
+    if args.folder:
+        print(f"Everything you put in {args.folder} will count as YOUR OWN content and be processed by itself.")
+        if not _typed_yes():
+            print("Nothing was changed.")
+            return 1
+        watch.begin(db, settings, args.folder, args.holder or "", confirmed=True)
+    chosen = watch.current(db)
+    print(f"Watched folder: {chosen['path']}" if chosen else "No folder is watched.")
+    _table(
+        db.all("SELECT path, state, message FROM watched_files ORDER BY seen_at DESC LIMIT 50"),
+        ["state", "message", "path"],
+    )
+    return 0
+
+
+def cmd_schedule(args, db: Database, settings: Settings) -> int:
+    if args.times:
+        schedule.set_times(db, settings, args.times)
+    print(f"Posting times: {', '.join(schedule.times(db))}")
+    print(f"Next free time: {datetime.fromtimestamp(service.next_planned(db, settings)):%a %d %b %Y, %H:%M}")
+    return 0
+
+
 def cmd_posted(args, db: Database, settings: Settings) -> int:
     try:
         at = datetime.fromisoformat(args.date).timestamp() if args.date else time.time()
@@ -201,7 +229,9 @@ def cmd_posted(args, db: Database, settings: Settings) -> int:
 
 def cmd_approve(args, db: Database, settings: Settings) -> int:
     when = None
-    if args.at:
+    if args.planned:
+        when = service.next_planned(db, settings)
+    elif args.at:
         try:
             when = datetime.fromisoformat(args.at).timestamp()
         except ValueError as exc:
@@ -440,6 +470,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("platform", choices=service.PLATFORMS)
     p.add_argument("--privacy", choices=["private", "unlisted", "public"], help="YouTube only")
     p.add_argument("--at", help="local time to post, for example 2027-01-31T18:30")
+    p.add_argument("--planned", action="store_true", help="post at the next free time of your schedule")
     p.add_argument("--yes", action="store_true", help="do not ask for confirmation in live mode")
     p = add("accept", cmd_accept, "keep a clip marked 'Low score' after watching it")
     p.add_argument("clip", type=int)
@@ -460,6 +491,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from-dashboard", action="store_true", help=argparse.SUPPRESS)
     p = add("mode", cmd_mode, "show or change the mode: rehearsal (dry_run) or real posting (live)")
     p.add_argument("mode", choices=["dry_run", "live"], nargs="?")
+    p = add("schedule", cmd_schedule, "show or set the daily posting times for YouTube")
+    p.add_argument("times", nargs="?", help='for example "12:30, 18:00"')
+    p = add("watch", cmd_watch, "process every video in one folder that holds only your own content")
+    p.add_argument("folder", nargs="?")
+    p.add_argument("--holder", help="your name")
+    p.add_argument("--stop", action="store_true")
     p = add("posted", cmd_posted, "record that you posted a clip by hand")
     p.add_argument("clip", type=int)
     p.add_argument("platform", choices=service.PLATFORMS)

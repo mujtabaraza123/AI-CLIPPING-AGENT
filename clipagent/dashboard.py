@@ -13,7 +13,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from clipagent import captions, cleanup, desktop, ingest, rights
+from clipagent import captions, cleanup, desktop, facts, ingest, rights, watch
 from clipagent.config import load_settings
 from clipagent.db import Database
 from clipagent.errors import ClipAgentError
@@ -21,7 +21,7 @@ from clipagent.explain import explain, explain_search
 from clipagent.jobs import DISMISSABLE, OPEN_FAILURES, JobQueue
 from clipagent.logs import setup_logging
 from clipagent.pipeline import Pipeline
-from clipagent.publish import service
+from clipagent.publish import schedule, service
 
 st.set_page_config(page_title="Clip agent", page_icon="🎬", layout="wide")
 
@@ -78,7 +78,7 @@ def act(function, *args, success: str, **kwargs) -> None:
         st.session_state["flash"] = ("error", problem(f"{type(exc).__name__}: {exc}"))
     else:
         st.session_state["flash"] = ("success", success)
-        st.session_state["form_round"] = st.session_state.get("form_round", 0) + 1  # empties the forms
+        st.session_state["week_round"] = st.session_state.get("week_round", 0) + 1  # empties the forms
     st.rerun()
 
 
@@ -447,7 +447,63 @@ def _with_upload(upload, use) -> None:
         use(path)
 
 
+def _watch_folder() -> None:
+    st.subheader("Watch folder")
+    chosen = watch.current(db)
+    if chosen:
+        folder = Path(chosen["path"])
+        st.write(f"Videos you put in **{plain(chosen['path'])}** are processed by themselves.")
+        if not folder.is_dir():
+            st.warning("The folder cannot be found right now. Is the drive connected?")
+        files = db.all("SELECT * FROM watched_files ORDER BY seen_at DESC LIMIT 20")
+        words = {
+            "new": "being copied",
+            "queued": "waiting",
+            "added": "added",
+            "known": "was added before",
+            "gone": "taken away",
+            "skipped": "not watched any more",
+            "problem": "problem",
+        }
+        if files:
+            st.dataframe(
+                [
+                    {
+                        "file": Path(f["path"]).name,
+                        "state": words.get(f["state"], f["state"]),
+                        "note": explain(f["message"])[0] if f["message"] else "",
+                    }
+                    for f in files
+                ],
+                hide_index=True,
+                width="stretch",
+            )
+        if st.button("Stop watching"):
+            act(watch.stop, db, success="The folder is not watched any more. Its videos and clips stay.")
+        return
+    with st.expander("Set up a watch folder"):
+        st.write("Put videos in one folder, and the agent makes clips from them. You still approve each clip.")
+        folder = st.text_input("Folder (it is made if it does not exist)", str(Path.home() / "Videos" / "To clip"))
+        holder = st.text_input("Your name", key="watch_holder")
+        sure = st.checkbox("Everything I will ever put in this folder is **my own** content", key="watch_sure")
+        if st.button("Start watching", disabled=not sure):
+            act(
+                watch.begin,
+                db,
+                settings,
+                folder,
+                holder,
+                confirmed=sure,
+                success="The folder is watched. New videos appear within a minute.",
+            )
+
+
 def add_videos() -> None:
+    _add_forms()
+    _watch_folder()
+
+
+def _add_forms() -> None:
     active = db.all("SELECT * FROM authorizations WHERE revoked_at IS NULL ORDER BY id DESC")
     left, right = st.columns(2, gap="large")
     with left:
@@ -516,9 +572,9 @@ def _copy_button(text: str, key: str) -> None:
         st.code(text, language=None, wrap_lines=True)
 
 
-def _by_hand(clip, post) -> None:
+def _by_hand(clip, post, place: str = "review") -> None:
     """Instagram without a connection: everything that is needed to post from the phone or the website."""
-    key = clip["id"]
+    key = f"{place}{clip['id']}"
     if post and post["status"] in ("uploading", "needs_review"):
         return
     if post and post["status"] == "published":
@@ -546,12 +602,29 @@ def _by_hand(clip, post) -> None:
             act(
                 service.posted_by_hand,
                 db,
-                key,
+                clip["id"],
                 "instagram",
                 at,
                 link,
-                success=f"Recorded. Clip {key} counts as posted on Instagram and is not offered again.",
+                success=f"Recorded. Clip {clip['id']} counts as posted on Instagram and is not offered again.",
             )
+
+
+def _when(key: str, platform: str = "youtube", planned_first: bool = False) -> float | None:
+    """When to post: at once, at the next free time of the plan, or at a chosen time."""
+    names = {
+        "now": "As soon as possible",
+        "plan": f"In my schedule (next free: {when(service.next_planned(db, settings, platform))})",
+        "pick": "At a time I choose",
+    }
+    order = ["plan", "now"] if planned_first else list(names)
+    choice = st.radio("When?", order, format_func=names.get, key=f"when{key}")
+    if choice == "plan":
+        return service.next_planned(db, settings, platform)
+    if choice == "pick":
+        picked = st.datetime_input("Date and time", key=f"at{key}")
+        return picked.timestamp() if picked else None
+    return None
 
 
 def _approval(clip) -> None:
@@ -582,10 +655,7 @@ def _approval(clip) -> None:
         )
     else:
         st.caption("Reels are always public.")
-    at = None
-    if st.checkbox("Post later", key=f"later{key}"):
-        picked = st.datetime_input("When", key=f"when{key}")
-        at = picked.timestamp() if picked else None
+    at = _when(f"{key}", platform)
     ready = True
     if privacy == "public":
         # Its key changes with every choice, so an old tick never counts for a new decision.
@@ -615,35 +685,65 @@ def _approval(clip) -> None:
         )
 
 
-def _texts(clip, locked: bool) -> None:
-    key = f"{clip['id']}_{clip['revision']}"
+def _caption_words(clip) -> tuple[list, list]:
+    """The words of the captions as recognised, and as they are shown in the video."""
     words = service.clip_captions(db, clip)
     if settings.render.urdu_script == "roman" and clip["captions"] is None:
-        words = captions.in_latin_letters(words)
-    shown = captions.editable(words)
-    with st.form(f"edit{key}", border=False):
-        title = st.text_input("Title", clip["title"], max_chars=100, disabled=locked)
-        description = st.text_area("Description", clip["description"], height=110, disabled=locked)
-        hashtags = st.text_input("Hashtags", clip["hashtags"], disabled=locked)
-        text = shown
-        if clip["text"]:
-            text = st.text_area(
-                "Captions in the video",
-                shown,
-                height=140,
-                disabled=locked,
-                help="Correct wrong words here. The timing is kept. Empty the box for a video without captions.",
-            )
+        return words, captions.in_latin_letters(words)
+    return words, words
+
+
+def _to_check(clip) -> None:
+    """Colours what a person should compare with the video."""
+    words, shown = _caption_words(clip)
+    marks = facts.to_check(words)
+    if not any(marks):
+        return
+    st.caption(f"Please compare with the video: {facts.summary(marks)}")
+    st.html(facts.as_html(shown, marks))
+
+
+def _text_fields(clip, locked: bool = False, place: str = "review") -> tuple:
+    """Input fields for all texts. Returns what stands in them, and the captions only if they were changed."""
+    key = f"{place}{clip['id']}_{clip['revision']}"
+    shown = captions.editable(_caption_words(clip)[1])
+    title = st.text_input("Title", clip["title"], max_chars=100, disabled=locked, key=f"title{key}")
+    description = st.text_area("Description", clip["description"], height=110, disabled=locked, key=f"desc{key}")
+    hashtags = st.text_input("Hashtags", clip["hashtags"], disabled=locked, key=f"tags{key}")
+    text = shown
+    if clip["text"]:
+        text = st.text_area(
+            "Captions in the video",
+            shown,
+            height=140,
+            disabled=locked,
+            key=f"words{key}",
+            help="Correct wrong words here. The timing is kept. Empty the box for a video without captions.",
+        )
+    return title, description, hashtags, text if text.split() != shown.split() else None
+
+
+def _save_texts(clip, title: str, description: str, hashtags: str, text: str | None) -> bool:
+    """Returns whether the video is being made again."""
+    again = service.edit_clip(
+        db, clip["id"], title, description, hashtags, title_in_video=settings.render.hook_title
+    )
+    if text is not None:
+        again = service.edit_captions(db, settings, clip["id"], text) or again
+    return again
+
+
+def _texts(clip, locked: bool) -> None:
+    with st.form(f"edit{clip['id']}_{clip['revision']}", border=False):
+        fields = _text_fields(clip, locked)
         if st.form_submit_button("Save changes", disabled=locked):
-
-            def save() -> None:
-                service.edit_clip(
-                    db, clip["id"], title, description, hashtags, title_in_video=settings.render.hook_title
-                )
-                if text.split() != shown.split():
-                    service.edit_captions(db, settings, clip["id"], text)
-
-            act(save, success="Saved. If you changed the title or captions, the video is being made again.")
+            act(
+                _save_texts,
+                clip,
+                *fields,
+                success="Saved. If you changed the title or captions, the video is being made again.",
+            )
+    _to_check(clip)
     if locked and clip["status"] not in ("rejected", "duplicate"):
         st.caption("Approved clips are locked. Cancel the approval under Publishing to edit.")
 
@@ -736,7 +836,159 @@ def review() -> None:
         _clip_card(clip)
 
 
+UNDECIDED = (
+    "c.status='rendered' AND c.chosen_by_hand IS NULL AND NOT EXISTS (SELECT 1 FROM publications p WHERE"
+    " p.clip_id=c.id AND (p.status IN ('approved','uploading','published','needs_review')"
+    " OR (p.status='dry_run_ok' AND ?<>'live')))"
+)
+AT_ONCE = 10
+
+
+def weekly() -> None:
+    """Many clips on one page, one button at the end. Every tick is the approval of one clip for one platform."""
+    total = db.one(f"SELECT COUNT(*) AS n FROM clips c WHERE {UNDECIDED}", MODE)["n"]
+    st.write(f"**{total} clips wait for your decision.** Watch, correct, tick, and press the button at the end.")
+    st.caption(
+        "Nothing is ticked for you. Clips without a tick stay here for the next time."
+        " For a second platform later, use the Review page."
+    )
+    clips = db.all(
+        "SELECT c.*, s.title AS source_title, t.backend, t.language FROM clips c"
+        f" JOIN sources s ON s.id=c.source_id LEFT JOIN transcripts t ON t.source_id=s.id WHERE {UNDECIDED}"
+        " ORDER BY c.low_score=1, c.score DESC, c.id LIMIT ?",
+        MODE,
+        AT_ONCE,
+    )
+    if clips:
+        _weekly_form(clips)
+    _instagram_list()
+
+
+def _weekly_form(clips) -> None:
+    left, right = st.columns(2)
+    with left:
+        privacy = st.radio(
+            "Who can see the YouTube clips?", list(PRIVACY), format_func=PRIVACY.get, key="week_privacy"
+        )
+    with right:
+        planned = _when("week", planned_first=True) is not None
+    decisions = {}
+    # Confirmations count once. Ticks stay until they are carried out.
+    round_ = st.session_state.get("week_round", 0)
+    with st.form("weekly"):
+        for clip in clips:
+            with st.container(border=True):
+                picture, texts, decision = st.columns([1.1, 2, 1.2], gap="medium")
+                with picture:
+                    path = Path(clip["path"])
+                    if path.exists():
+                        st.video(str(path))
+                    else:
+                        st.caption("The video file is missing")
+                with texts:
+                    fields = _text_fields(clip, place="week")
+                    _to_check(clip)
+                with decision:
+                    st.write(f"**Clip {clip['id']}** · score {clip['score']:.2f}")
+                    st.caption(plain(clip["source_title"]))
+                    key = f"{clip['id']}_{clip['revision']}"  # a video that was made again needs new ticks
+                    accepted = clip["low_score"] != 1 or st.checkbox(
+                        "**Low score**: I watched it and accept it", key=f"week_low{key}"
+                    )
+                    youtube = MODE != "off" and st.checkbox("Approve for YouTube", key=f"week_yt{key}")
+                    instagram = st.checkbox(
+                        "Approve for Instagram",
+                        help="It goes on the list below. You post it by hand.",
+                        key=f"week_ig{key}",
+                    )
+                    rejected = st.checkbox("Reject", key=f"week_no{key}")
+                decisions[clip["id"]] = (clip, fields, accepted, youtube, instagram, rejected)
+        sure = True
+        if privacy == "public":
+            sure = st.checkbox(
+                "I understand: **everyone** can see the clips I ticked for YouTube", key=f"week_all{round_}"
+            )
+        if MODE == "live":
+            sure &= st.checkbox(
+                f"Yes, really post the clips I ticked on YouTube ({privacy})", key=f"week_live{round_}"
+            )
+        if st.form_submit_button("Save my decisions", type="primary"):
+            _decide(decisions, privacy, planned, sure)
+
+
+def _decide(decisions: dict, privacy: str, planned: bool, sure: bool) -> None:
+    """Carry out each decision by itself: a problem with one clip does not stop the others."""
+    done, problems = [], []
+    for number, (clip, fields, accepted, youtube, instagram, rejected) in decisions.items():
+        try:
+            if rejected:
+                if youtube or instagram:
+                    raise ClipAgentError("both approved and rejected. Nothing was done")
+                service.reject(db, number)
+                done.append(f"{number} rejected")
+                continue
+            changed = fields != (clip["title"], clip["description"], clip["hashtags"], None)
+            if changed and _save_texts(clip, *fields):
+                done.append(f"{number} saved. Its video is made again and comes back here for approval")
+                continue
+            if changed:
+                done.append(f"{number} saved")
+            if not (youtube or instagram):
+                continue
+            if not accepted:
+                raise ClipAgentError("has a low score. Accept it with its own tick first")
+            if youtube and not sure:
+                raise ClipAgentError("not approved for YouTube: the confirmation at the end is missing")
+            if clip["low_score"] == 1:
+                service.accept_low_score(db, number)
+            if youtube:
+                at = service.next_planned(db, settings) if planned else None
+                service.approve(db, settings, number, "youtube", privacy=privacy, scheduled_at=at)
+                done.append(f"{number} approved for YouTube" + (f" on {when(at)}" if at else ""))
+            if instagram:
+                service.choose_by_hand(db, number)
+                done.append(f"{number} is on your Instagram list")
+        except ClipAgentError as exc:
+            problems.append(f"Clip {number}: {problem(str(exc))}")
+        except Exception as exc:  # never show a person a stack trace
+            logging.getLogger("clipagent.dashboard").exception("Decision failed")
+            problems.append(f"Clip {number}: {problem(f'{type(exc).__name__}: {exc}')}")
+    text = "\n".join(f"- {line}" for line in [*problems, *(f"Clip {d}" for d in done)]) or "Nothing was ticked."
+    st.session_state["flash"] = ("error" if problems else "success", text)
+    st.session_state["form_round"] = st.session_state.get("form_round", 0) + 1
+    st.rerun()
+
+
+def _instagram_list() -> None:
+    waiting = db.all(
+        "SELECT * FROM clips c WHERE chosen_by_hand IS NOT NULL AND status='rendered' AND NOT EXISTS"
+        " (SELECT 1 FROM publications WHERE clip_id=c.id AND platform='instagram' AND status='published')"
+        " ORDER BY chosen_by_hand LIMIT 30"
+    )
+    if not waiting:
+        return
+    st.subheader(f"To post on Instagram by hand ({len(waiting)})")
+    for clip in waiting:
+        with st.expander(f"Clip {clip['id']}: {plain(clip['title'])}"):
+            post = db.one("SELECT * FROM publications WHERE clip_id=? AND platform='instagram'", clip["id"])
+            _by_hand(clip, post, "list")
+            if st.button("Take off this list", key=f"unlist{clip['id']}"):
+                act(service.choose_by_hand, db, clip["id"], False, success="Taken off the list.")
+
+
+def _plan() -> None:
+    with st.expander(f"Posting times for YouTube: {', '.join(schedule.times(db))}"):
+        st.write(
+            f"One clip is posted at each time, and never more than {settings.publishing.max_per_day} a day. If the"
+            " computer was off, missed clips move to the next free times; they are not posted together."
+        )
+        text = st.text_input("Times", ", ".join(schedule.times(db)), key="plan_times")
+        if st.button("Save times"):
+            act(schedule.set_times, db, settings, text, success="Saved. It applies to approvals from now on.")
+
+
 def publishing() -> None:
+    _plan()
     posts = db.all(
         "SELECT p.*, c.title FROM publications p JOIN clips c ON c.id=p.clip_id ORDER BY p.id DESC LIMIT 100"
     )
@@ -781,6 +1033,7 @@ JOBS = {
     "render": "Making clip",
     "publish": "Posting",
     "discover": "Checking channel",
+    "import": "Bringing in file",
 }
 
 
@@ -857,10 +1110,12 @@ banner()
 notice = st.container()
 if "flash" in st.session_state:
     level, message = st.session_state.pop("flash")
+    if message.startswith("- "):  # results of a long page, whose button is far below this place
+        st.toast(message)
     getattr(notice, level)(message)
 for tab, page in zip(
-    st.tabs(["Overview", "Add videos", "Review", "Publishing", "Jobs and logs"]),
-    (overview, add_videos, review, publishing, jobs),
+    st.tabs(["Overview", "Add videos", "Review", "Weekly review", "Publishing", "Jobs and logs"]),
+    (overview, add_videos, review, weekly, publishing, jobs),
     strict=True,
 ):
     with tab:

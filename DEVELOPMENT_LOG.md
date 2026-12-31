@@ -380,3 +380,32 @@ Result on GitHub: Part A's first push failed three tests everywhere, because the
 - **Tested in a real browser here:** the sidebar, "Copy caption" (read back from the clipboard), the pages with an
   upgraded database. **Simulated:** Google's answers (ended connection, refusal), opening the folder in Explorer.
 
+Second push: the first update was also tested the way the owner will do it (double-click in the new folder, `y` for the
+folder it found). All five jobs on GitHub passed; Windows ran 308 tests.
+
+## Part C, items 14 to 17
+
+- **Watch folder (14).** The person states once that everything in the folder is their own. That is an ordinary
+  authorization, so revoking it stops the watching. Home, Desktop, Downloads and Documents are refused, because they hold
+  other files. A file is taken when its size has not changed for 15 seconds. Files are copied, never moved or deleted.
+- **Weekly review (15).** Ten clips on one page. Nothing is ticked in advance, and there is no "approve all": each tick is
+  one clip for one platform. A video that is made again after a correction needs a new look and new ticks. One problem
+  does not stop the other decisions. Instagram ticks lead to a list for posting by hand.
+- **Schedule (16).** Fixed times, one post each, checked against `max_per_day` and `min_gap_minutes`. A post more than two
+  hours late gets the next free time, so nothing piles up after days without the computer. Rehearsals take no times.
+- **Words to check (17).** `clipagent/facts.py`, for English, Urdu and Roman Urdu. The colours are only in the dashboard.
+- **Measured:** the first limit for unclear words (0.6) was useless with the Urdu model, which is very sure of itself: 0 of
+  74 wrong words in 16 real recordings (406 words). The rule now marks words below 0.9, but at most the least certain 15%
+  of a clip: 53 marked, 34 of the 74 wrong words found.
+- **Found in a real browser, not by tests:** programmer text below each video on the weekly page (Streamlit prints lone
+  expressions; a test now forbids them), a cut-off label, and a result message out of sight (now also a pop-up).
+- **Tested for real:** a 75-second recording copied into a watched folder while the program ran; three clips were ready
+  after 54 seconds, nothing was approved. Decisions on the weekly page were clicked in Chromium. **Simulated:** all posts
+  on YouTube, and the days without the computer (by changing the stored times).
+
+## Limits that remain
+
+- The owner's 437-word video was not available, so its result is unknown until "Analyse again" is pressed there.
+- YouTube, Google and Instagram were never contacted. The look-up of a channel by link and the bot check are tested with
+  recorded or made-up answers.
+- Words written as figures in another form (for example "25-A" heard as "25 a") may be marked only in part.

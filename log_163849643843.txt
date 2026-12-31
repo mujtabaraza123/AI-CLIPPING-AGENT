@@ -1,0 +1,473 @@
+﻿2026-12-31T07:28:49.9647982Z Current runner version: '2.338.2'
+2026-12-31T07:28:49.9669118Z ##[group]Runner Image Provisioner
+2026-12-31T07:28:49.9669766Z Hosted Compute Agent
+2026-12-31T07:28:49.9670196Z Version: 20261207.648
+2026-12-31T07:28:49.9670663Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-31T07:28:49.9671205Z Build Date: 2026-12-07T12:11:09Z
+2026-12-31T07:28:49.9671750Z Worker ID: {86ba508c-8026-4b89-bd25-b63ff8279bfb}
+2026-12-31T07:28:49.9672283Z Region: eastus2
+2026-12-31T07:28:49.9672683Z Cloud: Azure
+2026-12-31T07:28:49.9673080Z ##[endgroup]
+2026-12-31T07:28:49.9674067Z ##[group]Operating System
+2026-12-31T07:28:49.9674563Z Microsoft Windows Server 2025
+2026-12-31T07:28:49.9675035Z 10.0.26100
+2026-12-31T07:28:49.9675413Z Datacenter
+2026-12-31T07:28:49.9675790Z ##[endgroup]
+2026-12-31T07:28:49.9676194Z ##[group]Runner Image
+2026-12-31T07:28:49.9676651Z Image: windows-2025-vs2026
+2026-12-31T07:28:49.9677108Z Version: 20261213.340.1
+2026-12-31T07:28:49.9680295Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+2026-12-31T07:28:49.9682472Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+2026-12-31T07:28:49.9683672Z ##[endgroup]
+2026-12-31T07:28:49.9685000Z ##[group]GITHUB_TOKEN Permissions
+2026-12-31T07:28:49.9687393Z Contents: read
+2026-12-31T07:28:49.9687854Z Metadata: read
+2026-12-31T07:28:49.9688289Z ##[endgroup]
+2026-12-31T07:28:49.9689973Z Secret source: Actions
+2026-12-31T07:28:49.9690735Z Cache mode: write
+2026-12-31T07:28:49.9691286Z Prepare workflow directory
+2026-12-31T07:28:50.0043644Z Prepare all required actions
+2026-12-31T07:28:50.0091904Z Getting action download info
+2026-12-31T07:28:50.2355911Z Download action repository 'actions/checkout@v5' (SHA:fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09)
+2026-12-31T07:28:50.4438010Z Complete job name: windows-update
+2026-12-31T07:28:50.7160916Z ##[group]Run actions/checkout@v5
+2026-12-31T07:28:50.7161906Z with:
+2026-12-31T07:28:50.7162283Z   fetch-depth: 0
+2026-12-31T07:28:50.7162721Z   repository: mujtabaraza123/AI-CLIPPING-AGENT
+2026-12-31T07:28:50.7166498Z   token: ***
+2026-12-31T07:28:50.7166879Z   ssh-strict: true
+2026-12-31T07:28:50.7167261Z   ssh-user: git
+2026-12-31T07:28:50.7167649Z   persist-credentials: true
+2026-12-31T07:28:50.7168072Z   clean: true
+2026-12-31T07:28:50.7168454Z   sparse-checkout-cone-mode: true
+2026-12-31T07:28:50.7168898Z   fetch-tags: false
+2026-12-31T07:28:50.7169281Z   show-progress: true
+2026-12-31T07:28:50.7169666Z   lfs: false
+2026-12-31T07:28:50.7170026Z   submodules: false
+2026-12-31T07:28:50.7170416Z   set-safe-directory: true
+2026-12-31T07:28:50.7170852Z   allow-unsafe-pr-checkout: false
+2026-12-31T07:28:50.7171499Z ##[endgroup]
+2026-12-31T07:28:50.8664731Z Syncing repository: mujtabaraza123/AI-CLIPPING-AGENT
+2026-12-31T07:28:50.8666354Z ##[group]Getting Git version info
+2026-12-31T07:28:50.8666978Z Working directory is 'D:\a\AI-CLIPPING-AGENT\AI-CLIPPING-AGENT'
+2026-12-31T07:28:50.9261002Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-31T07:28:51.4700126Z git version 2.56.1.windows.2
+2026-12-31T07:28:51.4741237Z ##[endgroup]
+2026-12-31T07:28:51.4757278Z Temporarily overriding HOME='D:\a\_temp\ffa8a49f-ec3c-43e7-859e-5ad8e87a402d' before making global git config changes
+2026-12-31T07:28:51.4758672Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-31T07:28:51.4766402Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\AI-CLIPPING-AGENT\AI-CLIPPING-AGENT
+2026-12-31T07:28:51.5343104Z Deleting the contents of 'D:\a\AI-CLIPPING-AGENT\AI-CLIPPING-AGENT'
+2026-12-31T07:28:51.5348139Z ##[group]Initializing the repository
+2026-12-31T07:28:51.5356261Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\AI-CLIPPING-AGENT\AI-CLIPPING-AGENT
+2026-12-31T07:28:51.6569399Z Initialized empty Git repository in D:/a/AI-CLIPPING-AGENT/AI-CLIPPING-AGENT/.git/
+2026-12-31T07:28:51.6607534Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/mujtabaraza123/AI-CLIPPING-AGENT
+2026-12-31T07:28:51.7525155Z ##[endgroup]
+2026-12-31T07:28:51.7526348Z ##[group]Disabling automatic garbage collection
+2026-12-31T07:28:51.7532716Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-31T07:28:51.7858756Z ##[endgroup]
+2026-12-31T07:28:51.7860457Z ##[group]Setting up auth
+2026-12-31T07:28:51.7873622Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-31T07:28:51.8172094Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-31T07:28:54.1762316Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-31T07:28:54.2064120Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-31T07:28:54.6052967Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-31T07:28:54.6419274Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-31T07:28:55.0814610Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-31T07:28:55.1118768Z ##[endgroup]
+2026-12-31T07:28:55.1119475Z ##[group]Fetching the repository
+2026-12-31T07:28:55.1131756Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+2026-12-31T07:28:56.1439617Z From https://github.com/mujtabaraza123/AI-CLIPPING-AGENT
+2026-12-31T07:28:56.1440338Z  * [new branch]      ai-agent-development -> origin/ai-agent-development
+2026-12-31T07:28:56.1486123Z [command]"C:\Program Files\Git\bin\git.exe" branch --list --remote origin/ai-agent-development
+2026-12-31T07:28:56.1747004Z   origin/ai-agent-development
+2026-12-31T07:28:56.1780321Z [command]"C:\Program Files\Git\bin\git.exe" rev-parse refs/remotes/origin/ai-agent-development
+2026-12-31T07:28:56.2025447Z c4ef904f7d85f02a68b1853d65fad6b3d9e9d60c
+2026-12-31T07:28:56.2052463Z ##[endgroup]
+2026-12-31T07:28:56.2052929Z ##[group]Determining the checkout info
+2026-12-31T07:28:56.2053962Z ##[endgroup]
+2026-12-31T07:28:56.2062043Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-31T07:28:56.2398562Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-31T07:28:56.2681670Z ##[group]Checking out the ref
+2026-12-31T07:28:56.2694593Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B ai-agent-development refs/remotes/origin/ai-agent-development
+2026-12-31T07:28:56.3238058Z Switched to a new branch 'ai-agent-development'
+2026-12-31T07:28:56.3252029Z branch 'ai-agent-development' set up to track 'origin/ai-agent-development'.
+2026-12-31T07:28:56.3288516Z ##[endgroup]
+2026-12-31T07:28:56.3600762Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-31T07:28:56.3860828Z c4ef904f7d85f02a68b1853d65fad6b3d9e9d60c
+2026-12-31T07:28:56.4204949Z ##[group]Run powershell -NoProfile -ExecutionPolicy Bypass -File tests\update_check.ps1
+2026-12-31T07:28:56.4205580Z [36;1mpowershell -NoProfile -ExecutionPolicy Bypass -File tests\update_check.ps1[0m
+2026-12-31T07:28:56.4698769Z shell: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE -command ". '{0}'"
+2026-12-31T07:28:56.4699144Z ##[endgroup]
+2026-12-31T07:29:03.3459724Z ok: the old version has no update script
+2026-12-31T07:29:03.3465781Z --- install the old version and use it
+2026-12-31T07:29:03.6558609Z Clip agent setup. This takes about 5 to 15 minutes.
+2026-12-31T07:29:03.6806913Z 
+2026-12-31T07:29:03.6807570Z Step 1 of 4: Python
+2026-12-31T07:29:04.4916106Z Using C:\hostedtoolcache\windows\Python\3.13.17\x64\python.exe
+2026-12-31T07:29:04.4919815Z 
+2026-12-31T07:29:04.4921024Z Step 2 of 4: FFmpeg (video tool)
+2026-12-31T07:29:05.8532459Z Installing FFmpeg (free) ...
+2026-12-31T07:29:06.9224488Z 
+2026-12-31T07:29:08.3471704Z    - 
+2026-12-31T07:29:08.3472616Z                                                                                                                         
+2026-12-31T07:29:08.3473584Z 
+2026-12-31T07:29:08.3474435Z   ██████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  1024 KB / 4.36 MB
+2026-12-31T07:29:08.3484357Z   █████████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  2.00 MB / 4.36 MB
+2026-12-31T07:29:08.3485036Z   ████████████████████▒▒▒▒▒▒▒▒▒▒  3.00 MB / 4.36 MB
+2026-12-31T07:29:08.3486670Z   ███████████████████████████▒▒▒  4.00 MB / 4.36 MB
+2026-12-31T07:29:08.3488951Z   ██████████████████████████████  4.36 MB / 4.36 MB
+2026-12-31T07:29:08.3489933Z                                                                                                                         
+2026-12-31T07:29:08.3490285Z 
+2026-12-31T07:29:08.3491212Z   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  0%
+2026-12-31T07:29:08.3491594Z   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  0%
+2026-12-31T07:29:08.3492190Z   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  1%
+2026-12-31T07:29:08.3492575Z   ████████████████████▒▒▒▒▒▒▒▒▒▒  68%
+2026-12-31T07:29:08.3492933Z   ██████████████████████▒▒▒▒▒▒▒▒  76%
+2026-12-31T07:29:08.3493293Z   ███████████████████████▒▒▒▒▒▒▒  78%
+2026-12-31T07:29:08.3493933Z   █████████████████████████▒▒▒▒▒  85%
+2026-12-31T07:29:08.3494289Z   ███████████████████████████▒▒▒  93%
+2026-12-31T07:29:08.3494649Z   ███████████████████████████▒▒▒  93%
+2026-12-31T07:29:08.3494997Z   ██████████████████████████████  100%
+2026-12-31T07:29:08.3495406Z                                                                                                                         
+2026-12-31T07:29:08.3495786Z 
+2026-12-31T07:29:08.9389566Z    - 
+2026-12-31T07:29:08.9389908Z                                                                                                                         
+2026-12-31T07:29:08.9390806Z Found FFmpeg [Gyan.FFmpeg] Version 9.1
+2026-12-31T07:29:08.9391138Z This application is licensed to you by its owner.
+2026-12-31T07:29:08.9391703Z Microsoft is not responsible for, nor does it grant any licenses to, third-party packages.
+2026-12-31T07:29:08.9500537Z Downloading https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build.zip
+2026-12-31T07:29:09.0516732Z 
+2026-12-31T07:29:09.3031882Z    - 
+2026-12-31T07:29:09.5630530Z    \ 
+2026-12-31T07:29:09.8152088Z    | 
+2026-12-31T07:29:10.0694636Z    / 
+2026-12-31T07:29:10.3226980Z    - 
+2026-12-31T07:29:13.0596268Z    \ 
+2026-12-31T07:29:13.0597153Z                                                                                                                         
+2026-12-31T07:29:13.0598019Z 
+2026-12-31T07:29:13.0598615Z   ████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  34.0 MB /  252 MB
+2026-12-31T07:29:13.0599056Z   ███████████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒   133 MB /  252 MB
+2026-12-31T07:29:13.0600220Z   ███████████████████████████▒▒▒   229 MB /  252 MB
+2026-12-31T07:29:13.0600711Z   ██████████████████████████████   252 MB /  252 MB
+2026-12-31T07:29:13.0602614Z Successfully verified installer hash
+2026-12-31T07:29:13.1663007Z Extracting archive...
+2026-12-31T07:29:21.1348842Z Successfully extracted archive
+2026-12-31T07:29:21.2430021Z Starting package install...
+2026-12-31T07:29:21.3860425Z Command line alias added: "ffmpeg"
+2026-12-31T07:29:21.3866443Z Command line alias added: "ffplay"
+2026-12-31T07:29:21.3871728Z Command line alias added: "ffprobe"
+2026-12-31T07:29:21.3876929Z Path environment variable modified; restart your shell to use the new value.
+2026-12-31T07:29:21.3881640Z Successfully installed
+2026-12-31T07:29:21.8001391Z Installing Deno (helps with some YouTube videos) (free) ...
+2026-12-31T07:29:22.1138013Z 
+2026-12-31T07:29:24.9620254Z    - 
+2026-12-31T07:29:24.9620872Z                                                                                                                         
+2026-12-31T07:29:24.9621324Z Found Deno [DenoLand.Deno] Version 2.9.10
+2026-12-31T07:29:24.9622343Z This application is licensed to you by its owner.
+2026-12-31T07:29:24.9623002Z Microsoft is not responsible for, nor does it grant any licenses to, third-party packages.
+2026-12-31T07:29:24.9700475Z Downloading https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-pc-windows-msvc.zip
+2026-12-31T07:29:25.0723000Z 
+2026-12-31T07:29:25.3239269Z    - 
+2026-12-31T07:29:25.5750795Z    \ 
+2026-12-31T07:29:25.8361365Z    | 
+2026-12-31T07:29:26.1380076Z    / 
+2026-12-31T07:29:26.1380778Z                                                                                                                         
+2026-12-31T07:29:26.1381428Z 
+2026-12-31T07:29:26.1383182Z   ██████████████████████████▒▒▒▒  37.0 MB / 42.1 MB
+2026-12-31T07:29:26.1383732Z   ██████████████████████████████  42.1 MB / 42.1 MB
+2026-12-31T07:29:26.1384475Z Successfully verified installer hash
+2026-12-31T07:29:26.2414308Z Extracting archive...
+2026-12-31T07:29:27.4110257Z Successfully extracted archive
+2026-12-31T07:29:27.5137812Z Starting package install...
+2026-12-31T07:29:27.6943727Z Command line alias added: "deno"
+2026-12-31T07:29:27.6944034Z Successfully installed
+2026-12-31T07:29:27.7765650Z 
+2026-12-31T07:29:27.7766173Z Step 3 of 4: the clip agent
+2026-12-31T07:29:51.5977521Z   C:\Users\runneradmin\AppData\Local\Temp\pip-build-env-w4xcvgyw\overlay\Lib\site-packages\setuptools\command\editable_wheel.py:354: BuildBackendWarning: Editable installation.
+2026-12-31T07:29:51.5978138Z   !!
+2026-12-31T07:29:51.5978287Z   
+2026-12-31T07:29:51.5978466Z           ********************************************************************************
+2026-12-31T07:29:51.5978857Z           Please be careful with folders in your working directory with the same
+2026-12-31T07:29:51.5979218Z           name as your package as they may take precedence during imports.
+2026-12-31T07:29:51.5979513Z           ********************************************************************************
+2026-12-31T07:29:51.5979738Z   
+2026-12-31T07:29:51.5979861Z   !!
+2026-12-31T07:29:51.5980066Z     with strategy, WheelFile(wheel_path, "w") as wheel_obj:
+2026-12-31T07:30:15.1988590Z 
+2026-12-31T07:30:15.1989378Z Step 4 of 4: speech recognition model
+2026-12-31T07:30:15.1991161Z 
+2026-12-31T07:30:18.1988188Z Clip agent check (Windows 2025Server)
+2026-12-31T07:30:18.1988825Z 
+2026-12-31T07:30:18.1988928Z [OK]      Python 3.13.17
+2026-12-31T07:30:18.1989749Z [OK]      FFmpeg can make videos with captions
+2026-12-31T07:30:18.1990476Z [OK]      The YouTube downloader is installed
+2026-12-31T07:30:18.1991158Z [OK]      Speech recognition is installed
+2026-12-31T07:30:18.1992339Z [OK]      Face detection is installed
+2026-12-31T07:30:18.1992830Z [OK]      The dashboard is installed
+2026-12-31T07:30:18.1993176Z [OK]      The YouTube connection tool is installed
+2026-12-31T07:30:18.1993720Z [NOTE]    The speech model is not downloaded yet.
+2026-12-31T07:30:18.1994200Z           This happens by itself with the first video, or run: clipagent models
+2026-12-31T07:30:18.1994885Z [NOTE]    The Urdu speech model (1.6 GB) is not downloaded yet.
+2026-12-31T07:30:18.1995453Z           Needed only for Urdu videos. To get it now, run: clipagent models --urdu
+2026-12-31T07:30:18.1996305Z [OK]      Your videos and clips are kept in D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\data
+2026-12-31T07:30:18.1996906Z [OK]      235 GB of disk space is free
+2026-12-31T07:30:18.1997377Z [OK]      Deno is installed
+2026-12-31T07:30:18.1997867Z [NOTE]    YouTube is not connected.
+2026-12-31T07:30:18.1998375Z           Needed only for real posting. See docs/PUBLISHING.md
+2026-12-31T07:30:18.1998760Z [NOTE]    Instagram is not connected.
+2026-12-31T07:30:18.1999122Z           Needed only for real posting. See docs/PUBLISHING.md
+2026-12-31T07:30:18.1999393Z 
+2026-12-31T07:30:18.1999469Z Mode: DRY RUN. Nothing is ever posted.
+2026-12-31T07:30:18.1999609Z 
+2026-12-31T07:30:18.1999679Z Everything needed is working.
+2026-12-31T07:30:18.3120525Z 
+2026-12-31T07:30:18.3121067Z SETUP FINISHED. Now double-click start-windows.bat
+2026-12-31T07:30:18.3879929Z ok: the old setup works
+2026-12-31T07:30:19.7840476Z Authorization 1 saved.
+2026-12-31T07:30:20.0997170Z Source 1 queued. The worker will process it.
+2026-12-31T07:30:20.3641617Z 2026-12-31 07:30:20,363 INFO clipagent.jobs: Start ingest:1 (attempt 1)
+2026-12-31T07:30:20.3715255Z 2026-12-31 07:30:20,371 INFO clipagent.jobs: Done ingest:1 in 0.0s
+2026-12-31T07:30:20.3755798Z 2026-12-31 07:30:20,375 INFO clipagent.jobs: Start transcribe:1 (attempt 1)
+2026-12-31T07:30:20.4263750Z 2026-12-31 07:30:20,426 INFO clipagent.pipeline: Source 1: 0 words by none
+2026-12-31T07:30:20.4298469Z 2026-12-31 07:30:20,429 INFO clipagent.jobs: Done transcribe:1 in 0.1s
+2026-12-31T07:30:20.4338078Z 2026-12-31 07:30:20,433 INFO clipagent.jobs: Start analyze:1 (attempt 1)
+2026-12-31T07:30:20.5989722Z 2026-12-31 07:30:20,598 INFO clipagent.jobs: Done analyze:1 in 0.2s
+2026-12-31T07:30:20.6029076Z 2026-12-31 07:30:20,602 INFO clipagent.jobs: Start render:1 (attempt 1)
+2026-12-31T07:30:27.1865964Z 2026-12-31 07:30:27,186 INFO clipagent.jobs: Done render:1 in 6.6s
+2026-12-31T07:30:27.1899143Z Processed 4 jobs.
+2026-12-31T07:30:27.4694882Z Post 1 approved (dry_run).
+2026-12-31T07:30:27.7419568Z 2026-12-31 07:30:27,741 INFO clipagent.jobs: Start publish:1 (attempt 1)
+2026-12-31T07:30:27.7483850Z 2026-12-31 07:30:27,748 INFO clipagent.publish: Dry run: clip 1 would be posted to youtube
+2026-12-31T07:30:27.7499751Z 2026-12-31 07:30:27,749 INFO clipagent.jobs: Done publish:1 in 0.0s
+2026-12-31T07:30:27.7532705Z Processed 1 jobs.
+2026-12-31T07:30:27.8082341Z ok: the old version made a clip
+2026-12-31T07:30:27.9256730Z --- it must refuse while the program is running
+2026-12-31T07:30:32.2650262Z Clip agent update
+2026-12-31T07:30:32.2834083Z 
+2026-12-31T07:30:32.2835262Z Updating: D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development
+2026-12-31T07:30:32.5147885Z 
+2026-12-31T07:30:32.5154403Z UPDATE STOPPED: The clip agent is running. Close its black window, wait a moment, and try again.
+2026-12-31T07:30:32.5161024Z Your settings, videos and clips are unchanged.
+2026-12-31T07:30:32.5361854Z ok: refused while running
+2026-12-31T07:30:34.5858944Z --- a broken new version is taken back
+2026-12-31T07:30:34.9191205Z Clip agent update
+2026-12-31T07:30:34.9377002Z 
+2026-12-31T07:30:34.9378377Z Updating: D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development
+2026-12-31T07:30:35.0688200Z 
+2026-12-31T07:30:35.0688713Z Step 1 of 4: using the new version in D:\a\_temp\My Videos\broken
+2026-12-31T07:30:35.0715441Z 
+2026-12-31T07:30:35.0716861Z Step 2 of 4: backup
+2026-12-31T07:30:35.3935541Z   copying your videos, clips and records (0.0 GB)
+2026-12-31T07:30:35.4152890Z   saved in D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\backups\2026-12-31_07-30-35
+2026-12-31T07:30:35.4156669Z 
+2026-12-31T07:30:35.4158063Z Step 3 of 4: the new version
+2026-12-31T07:30:35.5298276Z 
+2026-12-31T07:30:35.5299477Z Step 4 of 4: the program parts
+2026-12-31T07:30:35.8256401Z Clip agent setup. This takes about 5 to 30 minutes, depending on your internet connection.
+2026-12-31T07:30:35.8257309Z You always see what is happening. If nothing new appears for more than 2 minutes, something is wrong.
+2026-12-31T07:30:35.8452349Z 
+2026-12-31T07:30:35.8453139Z Step 1 of 4: Python
+2026-12-31T07:30:35.8962573Z Using C:\hostedtoolcache\windows\Python\3.13.17\x64\python.exe
+2026-12-31T07:30:35.8966239Z 
+2026-12-31T07:30:35.8967958Z Step 2 of 4: FFmpeg (video tool)
+2026-12-31T07:30:35.9458914Z 
+2026-12-31T07:30:35.9459294Z Step 3 of 4: the clip agent
+2026-12-31T07:30:35.9865665Z   preparing
+2026-12-31T07:30:36.9900176Z   fetching the program parts
+2026-12-31T07:30:37.8424444Z   ERROR: Exception:
+2026-12-31T07:30:37.8430698Z   tomllib.TOMLDecodeError: Expected '=' after a key in a key/value pair (at line 1, column 6)
+2026-12-31T07:30:37.8820279Z 
+2026-12-31T07:30:37.8821879Z The last messages were:
+2026-12-31T07:30:37.8822426Z       )
+2026-12-31T07:30:37.8824526Z     File "D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\.venv\Lib\site-packages\pip\_internal\operations\prepare.py", line 83, in _get_prepared_distribution
+2026-12-31T07:30:37.8826331Z       abstract_dist.prepare_distribution_metadata(
+2026-12-31T07:30:37.8827094Z       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+2026-12-31T07:30:37.8827548Z           build_env_installer, build_isolation, check_build_deps, allow_editables
+2026-12-31T07:30:37.8829908Z           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-31T07:30:37.8830759Z       )
+2026-12-31T07:30:37.8831113Z       ^
+2026-12-31T07:30:37.8833395Z     File "D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\.venv\Lib\site-packages\pip\_internal\distributions\sdist.py", line 49, in prepare_distribution_metadata
+2026-12-31T07:30:37.8834557Z       self.req.load_pyproject_toml()
+2026-12-31T07:30:37.8835437Z       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+2026-12-31T07:30:37.8836929Z     File "D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\.venv\Lib\site-packages\pip\_internal\req\req_install.py", line 512, in load_pyproject_toml
+2026-12-31T07:30:37.8838817Z       pyproject_toml_data = load_pyproject_toml(
+2026-12-31T07:30:37.8839239Z           self.pyproject_toml_path, self.setup_py_path, str(self)
+2026-12-31T07:30:37.8840137Z       )
+2026-12-31T07:30:37.8841284Z     File "D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\.venv\Lib\site-packages\pip\_internal\pyproject.py", line 64, in load_pyproject_toml
+2026-12-31T07:30:37.8842337Z       pp_toml = tomllib.loads(f.read())
+2026-12-31T07:30:37.8842987Z     File "C:\hostedtoolcache\windows\Python\3.13.17\x64\Lib\tomllib\_parser.py", line 110, in loads
+2026-12-31T07:30:37.8843615Z       pos = key_value_rule(src, pos, out, header, parse_float)
+2026-12-31T07:30:37.8909748Z     File "C:\hostedtoolcache\windows\Python\3.13.17\x64\Lib\tomllib\_parser.py", line 334, in key_value_rule
+2026-12-31T07:30:37.8910491Z       pos, key, value = parse_key_value_pair(src, pos, parse_float)
+2026-12-31T07:30:37.8911191Z                         ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-31T07:30:37.8911775Z     File "C:\hostedtoolcache\windows\Python\3.13.17\x64\Lib\tomllib\_parser.py", line 374, in parse_key_value_pair
+2026-12-31T07:30:37.8912447Z       raise suffixed_err(src, pos, "Expected '=' after a key in a key/value pair")
+2026-12-31T07:30:37.8913052Z   tomllib.TOMLDecodeError: Expected '=' after a key in a key/value pair (at line 1, column 6)
+2026-12-31T07:30:37.8913423Z 
+2026-12-31T07:30:37.8913945Z The whole record is in D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\setup-log.txt
+2026-12-31T07:30:37.8926239Z 
+2026-12-31T07:30:37.8932367Z SETUP STOPPED: Downloading the program parts failed. Check your internet connection and run this again.
+2026-12-31T07:30:37.9085355Z 
+2026-12-31T07:30:37.9099764Z Putting the old version back ...
+2026-12-31T07:30:37.9939401Z UPDATE STOPPED: The new version could not be set up. See above.
+2026-12-31T07:30:37.9945398Z Your settings, videos and clips are unchanged.
+2026-12-31T07:30:38.0149815Z ok: the broken version is refused
+2026-12-31T07:30:38.0159357Z ok: the old program is back
+2026-12-31T07:30:38.3203869Z ok: the old program still runs
+2026-12-31T07:30:38.3211049Z --- the first update, by double click in the new folder: it finds the old one and asks
+2026-12-31T07:30:38.6332391Z Clip agent update
+2026-12-31T07:30:38.6885526Z 
+2026-12-31T07:30:38.6886023Z Found your clip agent here:
+2026-12-31T07:30:38.6886502Z   D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development
+2026-12-31T07:30:38.6901737Z y
+2026-12-31T07:30:38.6952818Z 
+2026-12-31T07:30:38.6954503Z Updating: D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development
+2026-12-31T07:30:38.8144152Z 
+2026-12-31T07:30:38.8144993Z Step 1 of 4: using the new version in D:\a\_temp\My Videos\new\AI-CLIPPING-AGENT-ai-agent-development
+2026-12-31T07:30:38.8172501Z 
+2026-12-31T07:30:38.8173688Z Step 2 of 4: backup
+2026-12-31T07:30:39.0968601Z   copying your videos, clips and records (0.0 GB)
+2026-12-31T07:30:39.1189187Z   saved in D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\backups\2026-12-31_07-30-38
+2026-12-31T07:30:39.1193408Z 
+2026-12-31T07:30:39.1195420Z Step 3 of 4: the new version
+2026-12-31T07:30:39.2008660Z 
+2026-12-31T07:30:39.2009236Z Step 4 of 4: the program parts
+2026-12-31T07:30:39.5024029Z Clip agent setup. This takes about 5 to 30 minutes, depending on your internet connection.
+2026-12-31T07:30:39.5024618Z You always see what is happening. If nothing new appears for more than 2 minutes, something is wrong.
+2026-12-31T07:30:39.5225978Z 
+2026-12-31T07:30:39.5226404Z Step 1 of 4: Python
+2026-12-31T07:30:39.5760232Z Using C:\hostedtoolcache\windows\Python\3.13.17\x64\python.exe
+2026-12-31T07:30:39.5764394Z 
+2026-12-31T07:30:39.5765432Z Step 2 of 4: FFmpeg (video tool)
+2026-12-31T07:30:39.6284318Z 
+2026-12-31T07:30:39.6284784Z Step 3 of 4: the clip agent
+2026-12-31T07:30:39.6708615Z   preparing
+2026-12-31T07:30:40.6708454Z   fetching the program parts
+2026-12-31T07:30:45.0364683Z   installing 1 parts on this computer. This takes a few minutes without new messages
+2026-12-31T07:30:45.1757385Z   installed 1 parts
+2026-12-31T07:30:45.3232097Z 
+2026-12-31T07:30:45.3232753Z Step 4 of 4: speech recognition model
+2026-12-31T07:30:45.3244165Z 
+2026-12-31T07:30:45.3246910Z Checking everything. This takes about a minute.
+2026-12-31T07:30:46.3388985Z Clip agent check (Windows 2025Server)
+2026-12-31T07:30:46.3389856Z 
+2026-12-31T07:30:46.3390060Z [OK]      Python 3.13.17
+2026-12-31T07:30:46.3390900Z [OK]      FFmpeg can make videos with captions
+2026-12-31T07:30:46.3391764Z [OK]      The YouTube downloader is installed
+2026-12-31T07:30:46.3392431Z [OK]      Speech recognition is installed
+2026-12-31T07:30:46.3393827Z [OK]      Face detection is installed
+2026-12-31T07:30:46.3394321Z [OK]      The dashboard is installed
+2026-12-31T07:30:46.3394825Z [OK]      The YouTube connection tool is installed
+2026-12-31T07:30:46.3396824Z [NOTE]    The speech model is not downloaded yet.
+2026-12-31T07:30:46.3397591Z           This happens by itself with the first video, or run: clipagent models
+2026-12-31T07:30:46.3398759Z [NOTE]    The Urdu speech model (1.6 GB) is not downloaded yet.
+2026-12-31T07:30:46.3399608Z           Needed only for Urdu videos. To get it now, run: clipagent models --urdu
+2026-12-31T07:30:46.3401121Z [OK]      Your videos and clips are kept in D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\data
+2026-12-31T07:30:46.3402164Z [OK]      235 GB of disk space is free
+2026-12-31T07:30:46.3402723Z [OK]      Deno is installed
+2026-12-31T07:30:46.3402982Z [OK]      YouTube is connected
+2026-12-31T07:30:46.3403574Z [OK]      Instagram: you post by hand. The dashboard helps with the folder, the caption and the record
+2026-12-31T07:30:46.3404195Z 
+2026-12-31T07:30:46.3404537Z Mode: DRY RUN. Nothing is ever posted.
+2026-12-31T07:30:46.3724420Z 
+2026-12-31T07:30:46.3725476Z Everything needed is working.
+2026-12-31T07:30:46.4751839Z 
+2026-12-31T07:30:46.4754940Z SETUP FINISHED. Now double-click start-windows.bat
+2026-12-31T07:30:46.5483601Z 
+2026-12-31T07:30:46.5490820Z UPDATE FINISHED
+2026-12-31T07:30:46.5499033Z Checked: your settings and secrets are the same as before. Kept: 1 videos, 1 clips, 1 posts, 1 permissions.
+2026-12-31T07:30:46.5508007Z Backup: D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\backups\2026-12-31_07-30-38
+2026-12-31T07:30:46.5515077Z Keep using your old folder: D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development
+2026-12-31T07:30:46.5516149Z The new folder is not needed any more.
+2026-12-31T07:30:46.5524446Z Now double-click start-windows.bat in D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development
+2026-12-31T07:30:46.5733584Z ok: the update finished
+2026-12-31T07:30:46.5851560Z ok: settings, secrets and clip are unchanged
+2026-12-31T07:30:46.5860219Z ok: the new program is there
+2026-12-31T07:30:46.5868440Z ok: from now on there is an update script
+2026-12-31T07:30:46.5876549Z ok: other files are left alone
+2026-12-31T07:30:46.5934816Z ok: backup has config.toml
+2026-12-31T07:30:46.5945963Z ok: backup has secrets\youtube_token.json
+2026-12-31T07:30:46.5956563Z ok: backup has data\clipagent.db
+2026-12-31T07:30:46.5965668Z ok: backup has data\clips\clip_00001.mp4
+2026-12-31T07:30:46.5974876Z ok: backup has program\clipagent\cli.py
+2026-12-31T07:30:46.8845122Z ok: the clip is still listed
+2026-12-31T07:30:47.1538750Z ok: the post is still on record
+2026-12-31T07:30:47.4385514Z Error: This file is already source 1
+2026-12-31T07:30:47.4684491Z ok: the same film is recognised, not added twice
+2026-12-31T07:30:47.4690593Z --- the next update, by double click in the installed folder, downloads the newest version
+2026-12-31T07:30:47.7756889Z Clip agent update
+2026-12-31T07:30:47.7945472Z 
+2026-12-31T07:30:47.7946834Z Updating: D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development
+2026-12-31T07:30:47.9151720Z 
+2026-12-31T07:30:47.9152301Z Step 1 of 4: downloading the new version
+2026-12-31T07:30:48.9709729Z 
+2026-12-31T07:30:48.9710218Z Step 2 of 4: backup
+2026-12-31T07:30:49.2282686Z   copying your videos, clips and records (0.0 GB)
+2026-12-31T07:30:49.2490209Z   saved in D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\backups\2026-12-31_07-30-49
+2026-12-31T07:30:49.2494061Z 
+2026-12-31T07:30:49.2496069Z Step 3 of 4: the new version
+2026-12-31T07:30:49.3333459Z 
+2026-12-31T07:30:49.3333992Z Step 4 of 4: the program parts
+2026-12-31T07:30:49.6201907Z Clip agent setup. This takes about 5 to 30 minutes, depending on your internet connection.
+2026-12-31T07:30:49.6202452Z You always see what is happening. If nothing new appears for more than 2 minutes, something is wrong.
+2026-12-31T07:30:49.6422780Z 
+2026-12-31T07:30:49.6423863Z Step 1 of 4: Python
+2026-12-31T07:30:49.6978124Z Using C:\hostedtoolcache\windows\Python\3.13.17\x64\python.exe
+2026-12-31T07:30:49.6981820Z 
+2026-12-31T07:30:49.6983318Z Step 2 of 4: FFmpeg (video tool)
+2026-12-31T07:30:49.7494454Z 
+2026-12-31T07:30:49.7494861Z Step 3 of 4: the clip agent
+2026-12-31T07:30:49.7894784Z   preparing
+2026-12-31T07:30:50.4468443Z   fetching the program parts
+2026-12-31T07:30:53.2774143Z   installing 1 parts on this computer. This takes a few minutes without new messages
+2026-12-31T07:30:53.4038203Z   installed 1 parts
+2026-12-31T07:30:53.5471333Z 
+2026-12-31T07:30:53.5472506Z Step 4 of 4: speech recognition model
+2026-12-31T07:30:53.5482404Z 
+2026-12-31T07:30:53.5484324Z Checking everything. This takes about a minute.
+2026-12-31T07:30:54.5494210Z Clip agent check (Windows 2025Server)
+2026-12-31T07:30:54.5494582Z 
+2026-12-31T07:30:54.5495189Z [OK]      Python 3.13.17
+2026-12-31T07:30:54.5495515Z [OK]      FFmpeg can make videos with captions
+2026-12-31T07:30:54.5495883Z [OK]      The YouTube downloader is installed
+2026-12-31T07:30:54.5496441Z [OK]      Speech recognition is installed
+2026-12-31T07:30:54.5496816Z [OK]      Face detection is installed
+2026-12-31T07:30:54.5497291Z [OK]      The dashboard is installed
+2026-12-31T07:30:54.5497979Z [OK]      The YouTube connection tool is installed
+2026-12-31T07:30:54.5499788Z [NOTE]    The speech model is not downloaded yet.
+2026-12-31T07:30:54.5500309Z           This happens by itself with the first video, or run: clipagent models
+2026-12-31T07:30:54.5501360Z [NOTE]    The Urdu speech model (1.6 GB) is not downloaded yet.
+2026-12-31T07:30:54.5502182Z           Needed only for Urdu videos. To get it now, run: clipagent models --urdu
+2026-12-31T07:30:54.5503502Z [OK]      Your videos and clips are kept in D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\data
+2026-12-31T07:30:54.5504606Z [OK]      235 GB of disk space is free
+2026-12-31T07:30:54.5505084Z [OK]      Deno is installed
+2026-12-31T07:30:54.5505709Z [OK]      YouTube is connected
+2026-12-31T07:30:54.5506514Z [OK]      Instagram: you post by hand. The dashboard helps with the folder, the caption and the record
+2026-12-31T07:30:54.5506944Z 
+2026-12-31T07:30:54.5507069Z Mode: DRY RUN. Nothing is ever posted.
+2026-12-31T07:30:54.5507260Z 
+2026-12-31T07:30:54.5507678Z Everything needed is working.
+2026-12-31T07:30:54.6741529Z 
+2026-12-31T07:30:54.6742204Z SETUP FINISHED. Now double-click start-windows.bat
+2026-12-31T07:30:54.7469071Z 
+2026-12-31T07:30:54.7476036Z UPDATE FINISHED
+2026-12-31T07:30:54.7484287Z Checked: your settings and secrets are the same as before. Kept: 1 videos, 1 clips, 1 posts, 1 permissions.
+2026-12-31T07:30:54.7492552Z Backup: D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development\backups\2026-12-31_07-30-49
+2026-12-31T07:30:54.7500608Z Now double-click start-windows.bat in D:\a\_temp\My Videos\old\AI-CLIPPING-AGENT-ai-agent-development
+2026-12-31T07:30:54.7720387Z ok: the second update finished
+2026-12-31T07:30:54.7819195Z ok: still unchanged
+2026-12-31T07:30:54.9255000Z Post job cleanup.
+2026-12-31T07:30:55.0580035Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-31T07:30:55.0848960Z git version 2.56.1.windows.2
+2026-12-31T07:30:55.0901368Z Temporarily overriding HOME='D:\a\_temp\7e490255-8ba4-450d-a5aa-e1c21eac7074' before making global git config changes
+2026-12-31T07:30:55.0902065Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-31T07:30:55.0910356Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\AI-CLIPPING-AGENT\AI-CLIPPING-AGENT
+2026-12-31T07:30:55.1196687Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-31T07:30:55.1478191Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-31T07:30:55.6119429Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-31T07:30:55.6374999Z http.https://github.com/.extraheader
+2026-12-31T07:30:55.6410390Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-31T07:30:55.6695960Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-31T07:30:56.1748426Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-31T07:30:56.2029779Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-31T07:30:56.6636051Z Cleaning up orphan processes

@@ -1,0 +1,288 @@
+﻿2026-12-31T07:28:49.9145115Z Current runner version: '2.338.2'
+2026-12-31T07:28:49.9174626Z ##[group]Runner Image Provisioner
+2026-12-31T07:28:49.9175533Z Hosted Compute Agent
+2026-12-31T07:28:49.9176203Z Version: 20261207.648
+2026-12-31T07:28:49.9176945Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-31T07:28:49.9177768Z Build Date: 2026-12-07T12:11:09Z
+2026-12-31T07:28:49.9178545Z Worker ID: {17179436-bd40-4ef2-a697-5bd9b7803c46}
+2026-12-31T07:28:49.9179391Z Region: eastus2
+2026-12-31T07:28:49.9179988Z Cloud: Azure
+2026-12-31T07:28:49.9180615Z ##[endgroup]
+2026-12-31T07:28:49.9182081Z ##[group]Operating System
+2026-12-31T07:28:49.9182810Z Microsoft Windows Server 2025
+2026-12-31T07:28:49.9183590Z 10.0.26100
+2026-12-31T07:28:49.9184154Z Datacenter
+2026-12-31T07:28:49.9184771Z ##[endgroup]
+2026-12-31T07:28:49.9185358Z ##[group]Runner Image
+2026-12-31T07:28:49.9186007Z Image: windows-2025-vs2026
+2026-12-31T07:28:49.9186527Z Version: 20261213.340.1
+2026-12-31T07:28:49.9187788Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+2026-12-31T07:28:49.9189046Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+2026-12-31T07:28:49.9189779Z ##[endgroup]
+2026-12-31T07:28:49.9190635Z ##[group]GITHUB_TOKEN Permissions
+2026-12-31T07:28:49.9192751Z Contents: read
+2026-12-31T07:28:49.9193254Z Metadata: read
+2026-12-31T07:28:49.9193696Z ##[endgroup]
+2026-12-31T07:28:49.9195398Z Secret source: Actions
+2026-12-31T07:28:49.9196147Z Cache mode: write
+2026-12-31T07:28:49.9196678Z Prepare workflow directory
+2026-12-31T07:28:49.9539217Z Prepare all required actions
+2026-12-31T07:28:49.9592511Z Getting action download info
+2026-12-31T07:28:50.2197757Z Download action repository 'actions/checkout@v5' (SHA:fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09)
+2026-12-31T07:28:50.4082077Z Complete job name: windows
+2026-12-31T07:28:50.5426722Z ##[group]Run actions/checkout@v5
+2026-12-31T07:28:50.5427601Z with:
+2026-12-31T07:28:50.5427986Z   repository: mujtabaraza123/AI-CLIPPING-AGENT
+2026-12-31T07:28:50.5431377Z   token: ***
+2026-12-31T07:28:50.5431692Z   ssh-strict: true
+2026-12-31T07:28:50.5432010Z   ssh-user: git
+2026-12-31T07:28:50.5432328Z   persist-credentials: true
+2026-12-31T07:28:50.5432683Z   clean: true
+2026-12-31T07:28:50.5433006Z   sparse-checkout-cone-mode: true
+2026-12-31T07:28:50.5433382Z   fetch-depth: 1
+2026-12-31T07:28:50.5433696Z   fetch-tags: false
+2026-12-31T07:28:50.5434011Z   show-progress: true
+2026-12-31T07:28:50.5434332Z   lfs: false
+2026-12-31T07:28:50.5434624Z   submodules: false
+2026-12-31T07:28:50.5434949Z   set-safe-directory: true
+2026-12-31T07:28:50.5435316Z   allow-unsafe-pr-checkout: false
+2026-12-31T07:28:50.5435846Z ##[endgroup]
+2026-12-31T07:28:50.6614181Z Syncing repository: mujtabaraza123/AI-CLIPPING-AGENT
+2026-12-31T07:28:50.6615607Z ##[group]Getting Git version info
+2026-12-31T07:28:50.6616146Z Working directory is 'D:\a\AI-CLIPPING-AGENT\AI-CLIPPING-AGENT'
+2026-12-31T07:28:50.7229396Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-31T07:28:51.0567732Z git version 2.56.1.windows.2
+2026-12-31T07:28:51.0607536Z ##[endgroup]
+2026-12-31T07:28:51.0623567Z Temporarily overriding HOME='D:\a\_temp\e09c8b81-8d78-488d-b610-208f7f2a76f1' before making global git config changes
+2026-12-31T07:28:51.0624558Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-31T07:28:51.0632218Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\AI-CLIPPING-AGENT\AI-CLIPPING-AGENT
+2026-12-31T07:28:51.1238844Z Deleting the contents of 'D:\a\AI-CLIPPING-AGENT\AI-CLIPPING-AGENT'
+2026-12-31T07:28:51.1244928Z ##[group]Initializing the repository
+2026-12-31T07:28:51.1251953Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\AI-CLIPPING-AGENT\AI-CLIPPING-AGENT
+2026-12-31T07:28:51.1973447Z Initialized empty Git repository in D:/a/AI-CLIPPING-AGENT/AI-CLIPPING-AGENT/.git/
+2026-12-31T07:28:51.2011843Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/mujtabaraza123/AI-CLIPPING-AGENT
+2026-12-31T07:28:51.2659245Z ##[endgroup]
+2026-12-31T07:28:51.2659888Z ##[group]Disabling automatic garbage collection
+2026-12-31T07:28:51.2667362Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-31T07:28:51.2948648Z ##[endgroup]
+2026-12-31T07:28:51.2949216Z ##[group]Setting up auth
+2026-12-31T07:28:51.2958109Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-31T07:28:51.3251741Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-31T07:28:52.6715418Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-31T07:28:52.7010400Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-31T07:28:53.1289092Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-31T07:28:53.1587257Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-31T07:28:53.6180102Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-31T07:28:53.6467868Z ##[endgroup]
+2026-12-31T07:28:53.6468375Z ##[group]Fetching the repository
+2026-12-31T07:28:53.6482612Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c4ef904f7d85f02a68b1853d65fad6b3d9e9d60c:refs/remotes/origin/ai-agent-development
+2026-12-31T07:28:55.9599907Z From https://github.com/mujtabaraza123/AI-CLIPPING-AGENT
+2026-12-31T07:28:55.9601221Z  * [new ref]         c4ef904f7d85f02a68b1853d65fad6b3d9e9d60c -> origin/ai-agent-development
+2026-12-31T07:28:55.9635799Z ##[endgroup]
+2026-12-31T07:28:55.9636415Z ##[group]Determining the checkout info
+2026-12-31T07:28:55.9638528Z ##[endgroup]
+2026-12-31T07:28:55.9646669Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-31T07:28:56.0099516Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-31T07:28:56.0373433Z ##[group]Checking out the ref
+2026-12-31T07:28:56.0380113Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B ai-agent-development refs/remotes/origin/ai-agent-development
+2026-12-31T07:28:56.1107464Z Switched to a new branch 'ai-agent-development'
+2026-12-31T07:28:56.1167064Z branch 'ai-agent-development' set up to track 'origin/ai-agent-development'.
+2026-12-31T07:28:56.1203481Z ##[endgroup]
+2026-12-31T07:28:56.1602280Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-31T07:28:56.1853017Z c4ef904f7d85f02a68b1853d65fad6b3d9e9d60c
+2026-12-31T07:28:56.2266828Z ##[group]Run setup-windows.bat
+2026-12-31T07:28:56.2267244Z [36;1msetup-windows.bat[0m
+2026-12-31T07:28:56.2298483Z shell: C:\Windows\system32\cmd.EXE /D /E:ON /V:OFF /S /C "CALL "{0}""
+2026-12-31T07:28:56.2299001Z ##[endgroup]
+2026-12-31T07:28:59.0078309Z Clip agent setup. This takes about 5 to 30 minutes, depending on your internet connection.
+2026-12-31T07:28:59.0085931Z You always see what is happening. If nothing new appears for more than 2 minutes, something is wrong.
+2026-12-31T07:28:59.0852169Z 
+2026-12-31T07:28:59.0853274Z Step 1 of 4: Python
+2026-12-31T07:28:59.8073697Z Using C:\hostedtoolcache\windows\Python\3.13.17\x64\python.exe
+2026-12-31T07:28:59.8078531Z 
+2026-12-31T07:28:59.8079324Z Step 2 of 4: FFmpeg (video tool)
+2026-12-31T07:29:00.7087856Z Installing FFmpeg (free) ...
+2026-12-31T07:29:01.3454887Z 
+2026-12-31T07:29:02.9077838Z    - 
+2026-12-31T07:29:02.9078868Z                                                                                                                         
+2026-12-31T07:29:02.9079238Z 
+2026-12-31T07:29:02.9079790Z   ██████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  1024 KB / 4.36 MB
+2026-12-31T07:29:02.9080289Z   █████████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  2.00 MB / 4.36 MB
+2026-12-31T07:29:02.9080746Z   ████████████████████▒▒▒▒▒▒▒▒▒▒  3.00 MB / 4.36 MB
+2026-12-31T07:29:02.9084691Z   ███████████████████████████▒▒▒  4.00 MB / 4.36 MB
+2026-12-31T07:29:02.9085394Z   ██████████████████████████████  4.36 MB / 4.36 MB
+2026-12-31T07:29:02.9086036Z                                                                                                                         
+2026-12-31T07:29:02.9086405Z 
+2026-12-31T07:29:02.9086839Z   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  0%
+2026-12-31T07:29:02.9087289Z   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  0%
+2026-12-31T07:29:02.9088214Z   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  1%
+2026-12-31T07:29:02.9088613Z   ████████████████████▒▒▒▒▒▒▒▒▒▒  68%
+2026-12-31T07:29:02.9088956Z   ██████████████████████▒▒▒▒▒▒▒▒  76%
+2026-12-31T07:29:02.9089398Z   ███████████████████████▒▒▒▒▒▒▒  78%
+2026-12-31T07:29:02.9089758Z   █████████████████████████▒▒▒▒▒  85%
+2026-12-31T07:29:02.9090135Z   ███████████████████████████▒▒▒  93%
+2026-12-31T07:29:02.9090641Z   ███████████████████████████▒▒▒  93%
+2026-12-31T07:29:02.9091026Z   ██████████████████████████████  100%
+2026-12-31T07:29:02.9091298Z                                                                                                                         
+2026-12-31T07:29:02.9091523Z 
+2026-12-31T07:29:03.5137861Z    - 
+2026-12-31T07:29:03.5138288Z                                                                                                                         
+2026-12-31T07:29:03.5139398Z Found FFmpeg [Gyan.FFmpeg] Version 9.1
+2026-12-31T07:29:03.5139774Z This application is licensed to you by its owner.
+2026-12-31T07:29:03.5141088Z Microsoft is not responsible for, nor does it grant any licenses to, third-party packages.
+2026-12-31T07:29:03.5269616Z Downloading https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build.zip
+2026-12-31T07:29:03.6356155Z 
+2026-12-31T07:29:03.8867299Z    - 
+2026-12-31T07:29:04.1402592Z    \ 
+2026-12-31T07:29:04.3928708Z    | 
+2026-12-31T07:29:07.2797337Z    / 
+2026-12-31T07:29:07.2797769Z                                                                                                                         
+2026-12-31T07:29:07.2798249Z 
+2026-12-31T07:29:07.2799015Z   ███▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  32.0 MB /  252 MB
+2026-12-31T07:29:07.2799974Z   ███████████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒   127 MB /  252 MB
+2026-12-31T07:29:07.2800460Z   ██████████████████████████▒▒▒▒   219 MB /  252 MB
+2026-12-31T07:29:07.2800891Z   ██████████████████████████████   252 MB /  252 MB
+2026-12-31T07:29:07.2801240Z Successfully verified installer hash
+2026-12-31T07:29:07.3957113Z Extracting archive...
+2026-12-31T07:29:16.4504674Z Successfully extracted archive
+2026-12-31T07:29:16.5761311Z Starting package install...
+2026-12-31T07:29:16.8492652Z Command line alias added: "ffmpeg"
+2026-12-31T07:29:16.8493514Z Command line alias added: "ffplay"
+2026-12-31T07:29:16.8497600Z Command line alias added: "ffprobe"
+2026-12-31T07:29:16.8503169Z Path environment variable modified; restart your shell to use the new value.
+2026-12-31T07:29:16.8520258Z Successfully installed
+2026-12-31T07:29:18.9310008Z Installing Deno (helps with some YouTube videos) (free) ...
+2026-12-31T07:29:19.2313947Z 
+2026-12-31T07:29:22.1055788Z    - 
+2026-12-31T07:29:22.1056571Z                                                                                                                         
+2026-12-31T07:29:22.1057142Z Found Deno [DenoLand.Deno] Version 2.9.10
+2026-12-31T07:29:22.1057500Z This application is licensed to you by its owner.
+2026-12-31T07:29:22.1058047Z Microsoft is not responsible for, nor does it grant any licenses to, third-party packages.
+2026-12-31T07:29:22.1153780Z Downloading https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-pc-windows-msvc.zip
+2026-12-31T07:29:22.2180852Z 
+2026-12-31T07:29:22.4710902Z    - 
+2026-12-31T07:29:22.7220862Z    \ 
+2026-12-31T07:29:22.9732425Z    | 
+2026-12-31T07:29:23.4330547Z    / 
+2026-12-31T07:29:23.4331094Z                                                                                                                         
+2026-12-31T07:29:23.4331977Z 
+2026-12-31T07:29:23.4334168Z   ████████████████████▒▒▒▒▒▒▒▒▒▒  29.1 MB / 42.1 MB
+2026-12-31T07:29:23.4334728Z   ██████████████████████████████  42.1 MB / 42.1 MB
+2026-12-31T07:29:23.4335050Z Successfully verified installer hash
+2026-12-31T07:29:23.5345606Z Extracting archive...
+2026-12-31T07:29:24.9287434Z Successfully extracted archive
+2026-12-31T07:29:25.2156148Z Starting package install...
+2026-12-31T07:29:25.4004053Z Command line alias added: "deno"
+2026-12-31T07:29:25.4004369Z Successfully installed
+2026-12-31T07:29:25.4987556Z 
+2026-12-31T07:29:25.4989128Z Step 3 of 4: the clip agent
+2026-12-31T07:29:30.0041867Z   preparing
+2026-12-31T07:29:31.1108015Z   downloading pip (2.0 MB)
+2026-12-31T07:29:31.2768180Z   installing 1 parts on this computer. This takes a few minutes without new messages
+2026-12-31T07:29:32.4677367Z   installed 1 parts
+2026-12-31T07:29:32.5139432Z   fetching the program parts
+2026-12-31T07:29:42.1485391Z   downloading opencv-python-headless (41.0 MB)
+2026-12-31T07:29:42.7909824Z   downloading faster-whisper (1.1 MB)
+2026-12-31T07:29:42.8220428Z   downloading ctranslate2 (24.4 MB)
+2026-12-31T07:29:43.6054696Z   downloading onnxruntime (16.7 MB)
+2026-12-31T07:29:43.7824277Z   downloading tokenizers (2.9 MB)
+2026-12-31T07:29:43.8755225Z   downloading hf-xet (4.1 MB)
+2026-12-31T07:29:43.9929052Z   downloading av (30.1 MB)
+2026-12-31T07:29:44.7328875Z   downloading cryptography (4.0 MB)
+2026-12-31T07:29:44.8821392Z   downloading numpy (14.0 MB)
+2026-12-31T07:29:45.0226830Z   downloading pocketsphinx (29.0 MB)
+2026-12-31T07:29:45.6456429Z   downloading streamlit (11.6 MB)
+2026-12-31T07:29:45.7994809Z   downloading pandas (10.7 MB)
+2026-12-31T07:29:46.3023406Z   downloading pillow (7.3 MB)
+2026-12-31T07:29:46.4792019Z   downloading pyarrow (29.0 MB)
+2026-12-31T07:29:46.8409251Z   downloading pydeck (13.1 MB)
+2026-12-31T07:29:47.7946854Z   downloading yt-dlp (3.2 MB)
+2026-12-31T07:29:47.9908027Z   downloading pycryptodomex (1.8 MB)
+2026-12-31T07:29:48.0245897Z   downloading sounddevice (1.0 MB)
+2026-12-31T07:29:49.4140993Z   installing 68 parts on this computer. This takes a few minutes without new messages
+2026-12-31T07:30:09.7093889Z   still working
+2026-12-31T07:30:09.7580013Z   installed 68 parts
+2026-12-31T07:30:10.1007076Z 
+2026-12-31T07:30:10.1007927Z Step 4 of 4: speech recognition model
+2026-12-31T07:30:10.1021325Z 
+2026-12-31T07:30:10.1023138Z Checking everything. This takes about a minute.
+2026-12-31T07:30:12.5669869Z Clip agent check (Windows 2025Server)
+2026-12-31T07:30:12.5670203Z 
+2026-12-31T07:30:12.5670300Z [OK]      Python 3.13.17
+2026-12-31T07:30:12.5670644Z [OK]      FFmpeg can make videos with captions
+2026-12-31T07:30:12.5671258Z [OK]      The YouTube downloader is installed
+2026-12-31T07:30:12.5671583Z [OK]      Speech recognition is installed
+2026-12-31T07:30:12.5671890Z [OK]      Face detection is installed
+2026-12-31T07:30:12.5672174Z [OK]      The dashboard is installed
+2026-12-31T07:30:12.5672480Z [OK]      The YouTube connection tool is installed
+2026-12-31T07:30:12.5672840Z [NOTE]    The speech model is not downloaded yet.
+2026-12-31T07:30:12.5673281Z           This happens by itself with the first video, or run: clipagent models
+2026-12-31T07:30:12.5673795Z [NOTE]    The Urdu speech model (1.6 GB) is not downloaded yet.
+2026-12-31T07:30:12.5674297Z           Needed only for Urdu videos. To get it now, run: clipagent models --urdu
+2026-12-31T07:30:12.5674902Z [OK]      Your videos and clips are kept in D:\a\AI-CLIPPING-AGENT\AI-CLIPPING-AGENT\data
+2026-12-31T07:30:12.5675404Z [OK]      235 GB of disk space is free
+2026-12-31T07:30:12.5675684Z [OK]      Deno is installed
+2026-12-31T07:30:12.5675946Z [NOTE]    YouTube is not connected.
+2026-12-31T07:30:12.5676325Z           Needed only for real posting. See docs/PUBLISHING.md
+2026-12-31T07:30:12.5676908Z [OK]      Instagram: you post by hand. The dashboard helps with the folder, the caption and the record
+2026-12-31T07:30:12.5677344Z 
+2026-12-31T07:30:12.5677447Z Mode: DRY RUN. Nothing is ever posted.
+2026-12-31T07:30:12.5677648Z 
+2026-12-31T07:30:12.5677741Z Everything needed is working.
+2026-12-31T07:30:12.6990870Z 
+2026-12-31T07:30:12.6991980Z SETUP FINISHED. Now double-click start-windows.bat
+2026-12-31T07:30:13.1245990Z ##[group]Run $p = Start-Process cmd -ArgumentList "/c start-windows.bat" -PassThru -NoNewWindow
+2026-12-31T07:30:13.1246623Z [36;1m$p = Start-Process cmd -ArgumentList "/c start-windows.bat" -PassThru -NoNewWindow[0m
+2026-12-31T07:30:13.1246998Z [36;1m$ok = $false[0m
+2026-12-31T07:30:13.1247168Z [36;1mforeach ($i in 1..60) {[0m
+2026-12-31T07:30:13.1247356Z [36;1m  Start-Sleep 2[0m
+2026-12-31T07:30:13.1247794Z [36;1m  try { if ((Invoke-WebRequest http://127.0.0.1:8501/_stcore/health -TimeoutSec 2).Content -match "ok") { $ok = $true; break } } catch {}[0m
+2026-12-31T07:30:13.1248219Z [36;1m}[0m
+2026-12-31T07:30:13.1248388Z [36;1mtaskkill /PID $p.Id /T /F | Out-Null[0m
+2026-12-31T07:30:13.1248652Z [36;1mif (-not $ok) { throw "The dashboard did not start" }[0m
+2026-12-31T07:30:14.5943638Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-31T07:30:14.5943944Z ##[endgroup]
+2026-12-31T07:30:15.2403480Z Starting. Your browser opens in a moment. Keep this window open; closing it stops the clip agent.
+2026-12-31T07:30:16.5246444Z 2026-12-31 07:30:16,524 INFO clipagent.jobs: Worker runnervm8z2it-5340-defca3 started
+2026-12-31T07:30:17.2723619Z 2026-12-31 07:30:17.272 Uvicorn server started on 127.0.0.1:8501
+2026-12-31T07:30:17.8958472Z ##[group]Run . scripts/common-windows.ps1
+2026-12-31T07:30:17.8958798Z [36;1m. scripts/common-windows.ps1[0m
+2026-12-31T07:30:17.8959010Z [36;1mUpdate-Path[0m
+2026-12-31T07:30:17.8959281Z [36;1m.venv\Scripts\python -m pip install -q --prefer-binary -e ".[dev]"[0m
+2026-12-31T07:30:17.8959761Z [36;1m.venv\Scripts\python -m pytest -q -n auto --dist worksteal[0m
+2026-12-31T07:30:17.9015942Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-31T07:30:17.9016216Z ##[endgroup]
+2026-12-31T07:30:28.6612152Z   C:\Users\runneradmin\AppData\Local\Temp\pip-build-env-x9hcxanl\overlay\Lib\site-packages\setuptools\command\editable_wheel.py:354: BuildBackendWarning: Editable installation.
+2026-12-31T07:30:28.6613133Z   !!
+2026-12-31T07:30:28.6613331Z   
+2026-12-31T07:30:28.6613585Z           ********************************************************************************
+2026-12-31T07:30:28.6614224Z           Please be careful with folders in your working directory with the same
+2026-12-31T07:30:28.6615864Z           name as your package as they may take precedence during imports.
+2026-12-31T07:30:28.6616179Z           ********************************************************************************
+2026-12-31T07:30:28.6616403Z   
+2026-12-31T07:30:28.6616530Z   !!
+2026-12-31T07:30:28.6616714Z     with strategy, WheelFile(wheel_path, "w") as wheel_obj:
+2026-12-31T07:30:33.1740258Z bringing up nodes...
+2026-12-31T07:30:33.1741240Z bringing up nodes...
+2026-12-31T07:30:33.1741605Z 
+2026-12-31T07:30:49.3156194Z .......s................................................................ [ 23%]
+2026-12-31T07:31:05.7133375Z ........................................................................ [ 46%]
+2026-12-31T07:31:26.7356961Z ........................................................................ [ 69%]
+2026-12-31T07:32:30.5871976Z ................................................s....................... [ 92%]
+2026-12-31T07:32:46.0043684Z ......................                                                   [100%]
+2026-12-31T07:32:46.0044132Z 308 passed, 2 skipped in 134.61s (0:02:14)
+2026-12-31T07:32:46.0946893Z Post job cleanup.
+2026-12-31T07:32:46.2272364Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-31T07:32:46.2537777Z git version 2.56.1.windows.2
+2026-12-31T07:32:46.2588796Z Temporarily overriding HOME='D:\a\_temp\95ef3761-6629-4cf9-8ac2-79a1a98e59bb' before making global git config changes
+2026-12-31T07:32:46.2589570Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-31T07:32:46.2597667Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\AI-CLIPPING-AGENT\AI-CLIPPING-AGENT
+2026-12-31T07:32:46.2888760Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-31T07:32:46.3237390Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-31T07:32:46.7706612Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-31T07:32:46.7952427Z http.https://github.com/.extraheader
+2026-12-31T07:32:46.7985673Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-31T07:32:46.8261605Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-31T07:32:47.2960815Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-31T07:32:47.3247983Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-31T07:32:47.7718399Z Cleaning up orphan processes

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import dedupe, highlights, ingest, media, metadata, rights
+from . import dedupe, highlights, ingest, media, metadata, rights, watch
 from .cleanup import require_space
 from .config import Settings
 from .db import Database
@@ -45,6 +45,7 @@ class Pipeline:
                 "render": self.render,
                 "publish": self.publish,
                 "discover": self.discover,
+                "import": lambda number: watch.bring_in(self.db, self.settings, number),
             },
             on_failure=self.on_failure,
         )
@@ -283,6 +284,7 @@ class Pipeline:
     def tick(self) -> None:
         """Regular duties of the worker, between two jobs."""
         self.schedule_discovery()
+        watch.look(self.db)
         self.check_connection()
 
     def check_connection(self) -> None:
@@ -319,5 +321,7 @@ class Pipeline:
             self.db.run(
                 "UPDATE clips SET status='failed', error=? WHERE id=? AND status='proposed'", message, target_id
             )
+        elif kind == "import":
+            watch.failed(self.db, target_id, message)
         elif kind == "publish":
             service.failed(self.db, target_id, message)

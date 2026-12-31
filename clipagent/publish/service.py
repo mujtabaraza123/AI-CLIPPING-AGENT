@@ -25,6 +25,7 @@ from ..errors import DuplicateError, PermanentError, RetryLater
 from ..jobs import enqueue
 from ..metadata import clean, shorten
 from ..transcribe import Transcript, Word
+from . import schedule
 from .base import ConnectionExpired, NeedsReview, Post, Publisher
 from .instagram import InstagramPublisher
 from .youtube import YouTubePublisher
@@ -204,6 +205,26 @@ def resolve(db: Database, publication_id: int, is_online: bool, url: str = "") -
     )
 
 
+def next_planned(db: Database, settings: Settings, platform: str = "youtube") -> float:
+    """The next free time of the posting plan. Rehearsals take no time away from real posts."""
+    slots, live = schedule.times(db), current_mode(db, settings) == "live"
+    with db.tx() as con:
+        return schedule.next_free(con, platform, slots, settings.publishing.max_per_day, live=live)
+
+
+def choose_by_hand(db: Database, clip_id: int, chosen: bool = True) -> None:
+    """Approve a clip for Instagram, to be posted by the person. It stays on the list until marked as posted."""
+    clip = _clip(db, clip_id)
+    if clip["status"] != "rendered" or clip["low_score"] == 1:
+        raise PermanentError(f"Clip {clip_id} is not ready to be posted")
+    if db.one(
+        "SELECT 1 FROM publications WHERE clip_id=? AND platform='instagram'" " AND status='published'",
+        clip_id,
+    ):
+        raise DuplicateError(f"Clip {clip_id} is already published on Instagram")
+    db.run("UPDATE clips SET chosen_by_hand=? WHERE id=?", time.time() if chosen else None, clip_id)
+
+
 def accept_low_score(db: Database, clip_id: int) -> None:
     """A person watched a low-score clip and wants to keep it. Every post still needs its own approval."""
     if not db.run("UPDATE clips SET low_score=2 WHERE id=? AND low_score=1 AND status='rendered'", clip_id):
@@ -331,7 +352,8 @@ def _render_again(con, clip_id: int) -> None:
         (clip_id,),
     )
     # A render that is running right now read the old texts, so its result must not be the last word.
-    con.execute("UPDATE clips SET revision=revision+1 WHERE id=?", (clip_id,))
+    # It also has to be looked at again before anyone posts it.
+    con.execute("UPDATE clips SET revision=revision+1, chosen_by_hand=NULL WHERE id=?", (clip_id,))
     enqueue(con, "render", clip_id)
 
 
@@ -377,16 +399,27 @@ def _reserve_slot(db: Database, settings: Settings, publication: Row) -> None:
             " AND (status='uploading' OR published_at > ?) ORDER BY at",
             (now, publication["platform"], publication["id"], now - DAY),
         ).fetchall()
-        if recent and len(recent) >= cfg.max_per_day:
+        planned = publication["scheduled_at"]
+        if planned and now - planned > schedule.LATE:
+            # The computer was off at that time. Every missed post gets a time of its own.
+            slots = schedule.times(db)
+            at = schedule.next_free(con, publication["platform"], slots, cfg.max_per_day, publication["id"], now)
+            con.execute("UPDATE publications SET scheduled_at=? WHERE id=?", (at, publication["id"]))
+            moved = at
+        elif recent and len(recent) >= cfg.max_per_day:
             raise RetryLater(
                 f"Daily limit of {cfg.max_per_day} posts reached",
                 max(60, recent[-cfg.max_per_day]["at"] + DAY - now),
             )
-        if recent and now - recent[-1]["at"] < cfg.min_gap_minutes * 60:
+        elif recent and now - recent[-1]["at"] < cfg.min_gap_minutes * 60:
             raise RetryLater(
                 "Waiting between two posts", max(60, recent[-1]["at"] + cfg.min_gap_minutes * 60 - now)
             )
-        con.execute("UPDATE publications SET status='uploading' WHERE id=?", (publication["id"],))
+        else:
+            moved = None
+            con.execute("UPDATE publications SET status='uploading' WHERE id=?", (publication["id"],))
+    if moved is not None:
+        raise RetryLater("The planned time was missed, so the post was moved to the next free time", moved - now)
 
 
 def publish_job(db: Database, settings: Settings, publication_id: int, publisher: Publisher | None = None) -> None:

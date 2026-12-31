@@ -91,6 +91,7 @@ ADDED_COLUMNS = (
     ("clips", "captions", "TEXT"),  # words corrected by a person
     ("clips", "revision", "INTEGER NOT NULL DEFAULT 0"),  # grows when the video must be made again
     ("clips", "low_score", "INTEGER NOT NULL DEFAULT 0"),  # below the minimum: offered for review only
+    ("clips", "chosen_by_hand", "REAL"),  # approved for Instagram, to be posted by the person
     ("sources", "analysis", "TEXT"),  # what the last search for moments found, for explanations
     ("jobs", "dismissed_at", "REAL"),  # a person has seen this failure and hid it
     ("authorizations", "channel_name", "TEXT"),

@@ -43,6 +43,7 @@ select = ["E", "F", "I", "B", "UP"]
 "clipagent/urdu.py" = ["E501"]
 "clipagent/metadata.py" = ["E501"]
 "clipagent/explain.py" = ["E501"]
+"clipagent/facts.py" = ["E501"]
 "clipagent/doctor.py" = ["E501"]
 
 [tool.pytest.ini_options]

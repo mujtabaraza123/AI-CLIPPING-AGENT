@@ -61,8 +61,8 @@ Test-That ($LASTEXITCODE -ne 0) "the broken version is refused"
 Test-That (-not (Test-Path "$old\clipagent\models.py")) "the old program is back"
 Test-That ((& $agent --version) -match "\d") "the old program still runs"
 
-Write-Host "--- the first update, started from the new folder"
-cmd /c update-windows.bat -Old "$old" | Out-Host
+Write-Host "--- the first update, by double click in the new folder: it finds the old one and asks"
+"y" | cmd /c update-windows.bat | Out-Host
 Test-That ($LASTEXITCODE -eq 0) "the update finished"
 Pop-Location
 Push-Location $old

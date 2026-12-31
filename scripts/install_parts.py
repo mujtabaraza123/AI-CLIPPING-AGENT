@@ -49,7 +49,8 @@ def run(arguments: list[str], title: str, sign_of_life: float = 20) -> int:
     def alive() -> None:
         while not done.wait(1):
             if time.monotonic() - last > sign_of_life:
-                say(f"still working ({(time.monotonic() - started) / 60:.0f} min so far)")
+                passed = time.monotonic() - started
+                say(f"still working ({passed / 60:.0f} min so far)" if passed > 90 else "still working")
 
     say(title)
     threading.Thread(target=alive, daemon=True).start()

@@ -5,8 +5,7 @@
 # Never changed: config.toml, secrets, data. They are also copied to the folder "backups" first.
 param(
     [string]$Old = "",      # the installed clip agent
-    [string]$New = "",      # an unzipped new version; empty: this folder, or download
-    [switch]$Yes            # do not ask
+    [string]$New = ""       # an unzipped new version; empty: this folder, or download
 )
 $ProgressPreference = "SilentlyContinue"  # its bar makes downloads many times slower
 $Link = "https://github.com/mujtabaraza123/AI-CLIPPING-AGENT/archive/refs/heads/ai-agent-development.zip"

@@ -49,7 +49,7 @@ def describe(done: float, total: float, seconds: float) -> str:
     text = f"{done / 1e6:.0f} of {total / 1e6:.0f} MB ({min(done / total, 1):.0%})"
     if 0.01 < done / total < 1 and seconds >= SAY_EVERY:
         left = seconds * (total - done) / done
-        text += f", about {left / 60:.0f} minutes left" if left > 90 else ", nearly done"
+        text += f", about {left / 60:.0f} minutes left" if left > 90 else ", less than 2 minutes left"
     return text
 
 

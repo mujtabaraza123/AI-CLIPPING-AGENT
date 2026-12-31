@@ -348,3 +348,35 @@ a clip, also a rejected one. A low-score clip that is now good enough keeps its 
 - Dismiss and Dismiss all hide failures; they stay in the job table and in `clipagent status --all`. A post marked
   needs_review is never hidden, not even if its job was dismissed earlier.
 - Database version 3. The upgrade is tested with a database written by the program of round two.
+
+Result on GitHub: Part A's first push failed three tests everywhere, because the sample database was in a folder named
+`data`, which Git ignores. Moved to `tests/samples`.
+
+## Part B, items 7 to 13
+
+- **Setup (7).** `scripts/install_parts.py` runs pip, shows downloads with sizes, a sign of life every 20 seconds and
+  every real warning or error; everything else goes to `setup-log.txt`. The 20 silent minutes were mostly the speech
+  model: the library hides its progress, so `clipagent/models.py` reports "400 of 1600 MB, about 6 minutes left".
+  Hidden are exactly these messages: file links on Windows, the hint to set HF_TOKEN, Streamlit's advice for
+  programmers, and a closed browser connection (only in the one place where Windows reports it). Tests prove that
+  similar but real errors still appear.
+- **File name (8).** Found by name in `secrets` and the program folder, then checked for the structure of a Google
+  client file. Only the name is ever shown. A client of the type "website" is explained, too.
+- **Connection (9).** The worker asks Google every 6 hours whether the saved connection still works (offline is not
+  mistaken for ended). The sidebar shows it, with a button that opens Google's page.
+- **Privacy (10).** The dashboard always starts with Private, whatever `config.toml` says. Public needs its own tick.
+- **Mode (11).** Decision: the switch is stored in the database, and `config.toml` is not touched. `off` in the file
+  always wins, and so does a later change of the file. Approvals keep the mode they were given in.
+- **Instagram by hand (12).** A post recorded by hand is stored like a real one, so all rules against repeats apply. A
+  link that belongs to another clip is refused. "Undo" exists only for posts recorded by hand. The code for automatic
+  posting is unchanged; its choice appears in the dashboard once Instagram is connected.
+- **Update (13).** `update-windows.bat` checks that the program is closed, saves settings, secrets, records, videos,
+  clips and the old program under `backups`, replaces only program folders, installs, and compares fingerprints and
+  record counts. If anything fails, the old program and its records are put back. For the first update it runs in the
+  freshly unzipped new folder and asks for the old one.
+- **Tested for real on Windows by GitHub** (job `windows-update`): the version the owner has is installed from a ZIP,
+  makes a clip, and gets updated in a folder with a space in its name; refusal while the program is running; return to
+  the old version after a broken one; a second update that downloads from GitHub.
+- **Tested in a real browser here:** the sidebar, "Copy caption" (read back from the clipboard), the pages with an
+  upgraded database. **Simulated:** Google's answers (ended connection, refusal), opening the folder in Explorer.
+

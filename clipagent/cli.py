@@ -26,6 +26,7 @@ from .jobs import OPEN_FAILURES, JobQueue
 from .logs import setup_logging
 from .pipeline import Pipeline
 from .publish import service
+from .quiet import harmless_messages
 
 
 def _table(rows, columns: list[str]) -> None:
@@ -167,6 +168,37 @@ def cmd_clips(args, db: Database, settings: Settings) -> int:
     return 0
 
 
+def _typed_yes() -> bool:
+    try:
+        return sys.stdin.isatty() and input("Type yes to continue: ").strip().lower() == "yes"
+    except EOFError:
+        return False
+
+
+def cmd_mode(args, db: Database, settings: Settings) -> int:
+    if args.mode:
+        if args.mode == "live":
+            print(
+                "LIVE means: clips you approve from now on are really posted. Earlier rehearsals are not posted."
+            )
+            if not _typed_yes():
+                print("Nothing was changed.")
+                return 1
+        service.switch_mode(db, settings, args.mode, confirmed=True)
+    print(f"Mode: {service.current_mode(db, settings)}")
+    return 0
+
+
+def cmd_posted(args, db: Database, settings: Settings) -> int:
+    try:
+        at = datetime.fromisoformat(args.date).timestamp() if args.date else time.time()
+    except ValueError as exc:
+        raise PermanentError("Write the date like 2027-01-31") from exc
+    number = service.posted_by_hand(db, args.clip, args.platform, at, args.url or "")
+    print(f"Recorded as post {number}. Clip {args.clip} will not be posted on {args.platform} again.")
+    return 0
+
+
 def cmd_approve(args, db: Database, settings: Settings) -> int:
     when = None
     if args.at:
@@ -174,18 +206,17 @@ def cmd_approve(args, db: Database, settings: Settings) -> int:
             when = datetime.fromisoformat(args.at).timestamp()
         except ValueError as exc:
             raise PermanentError("Write the time like 2027-01-31T18:30") from exc
-    if settings.publishing.mode == "live" and not args.yes:
+    mode = service.current_mode(db, settings)
+    if mode == "live" and not args.yes:
         clip = db.one("SELECT title FROM clips WHERE id=?", args.clip)
+        privacy = "public" if args.platform == "instagram" else args.privacy or settings.publishing.youtube_privacy
         print(f"This will really post clip {args.clip} ({clip['title'] if clip else '?'}) on {args.platform}.")
-        try:
-            sure = sys.stdin.isatty() and input("Type yes to continue: ").strip().lower() == "yes"
-        except EOFError:
-            sure = False
-        if not sure:
+        print("EVERYONE can see it at once." if privacy == "public" else f"It will be {privacy}.")
+        if not _typed_yes():
             print("Nothing was approved.")
             return 1
     number = service.approve(db, settings, args.clip, args.platform, privacy=args.privacy, scheduled_at=when)
-    print(f"Post {number} approved ({settings.publishing.mode}).")
+    print(f"Post {number} approved ({mode}).")
     return 0
 
 
@@ -240,7 +271,20 @@ def cmd_connect(args, db: Database, settings: Settings) -> int:
     from .publish.youtube import YouTubePublisher
 
     if args.platform == "youtube":
-        YouTubePublisher(settings).connect()
+        publisher = YouTubePublisher(settings)
+        found = publisher.misnamed_client()
+        if found and not args.from_dashboard:
+            print(f"Found {found.name}. The program expects it as {publisher.client_path}.")
+            print("Rename it now? Nothing else changes, and its content is not shown.")
+            if _typed_yes():
+                publisher.adopt_client(found)
+        service.remember_connection(db, "connecting")
+        try:
+            publisher.connect()
+        except ClipAgentError as exc:
+            service.remember_connection(db, "failed", str(exc))
+            raise
+        service.remember_connection(db, "ok")
         print("YouTube connected. The connection is stored only on this computer.")
         return 0
     problem = service.make_publisher("instagram", settings).missing()
@@ -264,7 +308,7 @@ def cmd_worker(args, db: Database, settings: Settings) -> int:
         pipeline.schedule_discovery()
         print(f"Processed {worker.drain()} jobs.")
     else:
-        worker.run_forever(tick=pipeline.schedule_discovery)
+        worker.run_forever(tick=pipeline.tick)
     return 0
 
 
@@ -293,6 +337,7 @@ def _dashboard_command(port: int, module: str = "streamlit") -> list[str]:
 
 def _child_environment(args) -> dict[str, str]:
     env = dict(os.environ)
+    env.setdefault("STREAMLIT_LOGGER_HIDE_WELCOME_MESSAGE", "true")  # includes advice for programmers
     if args.config:
         env["CLIPAGENT_CONFIG"] = str(Path(args.config).resolve())
     return env
@@ -412,6 +457,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--yes", action="store_true", help="really delete them")
     p = add("connect", cmd_connect, "connect YouTube, or check the Instagram credentials")
     p.add_argument("platform", choices=service.PLATFORMS)
+    p.add_argument("--from-dashboard", action="store_true", help=argparse.SUPPRESS)
+    p = add("mode", cmd_mode, "show or change the mode: rehearsal (dry_run) or real posting (live)")
+    p.add_argument("mode", choices=["dry_run", "live"], nargs="?")
+    p = add("posted", cmd_posted, "record that you posted a clip by hand")
+    p.add_argument("clip", type=int)
+    p.add_argument("platform", choices=service.PLATFORMS)
+    p.add_argument("--date", help="the day, for example 2027-01-31 (default: now)")
+    p.add_argument("--url", help="link to the post")
     p = add("worker", cmd_worker, "process jobs until stopped")
     p.add_argument("--once", action="store_true", help="stop when no job is ready")
     for name, function, text in (
@@ -425,6 +478,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    harmless_messages()
     args = build_parser().parse_args(argv)
     try:
         settings = load_settings(args.config)

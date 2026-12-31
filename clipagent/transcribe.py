@@ -97,6 +97,9 @@ def _join_hyphens(words: list[Word]) -> list[Word]:
 def _load_whisper(name: str):
     from faster_whisper import WhisperModel
 
+    from .models import fetch
+
+    fetch(name, log.info)
     return WhisperModel(name, device="cpu", compute_type="int8")
 
 

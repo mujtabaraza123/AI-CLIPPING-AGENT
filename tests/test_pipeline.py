@@ -371,7 +371,7 @@ def old_home(home, settings, tmp_path):
     """A data folder written by the version of round two (database version 2), as on the owner's laptop."""
     import sqlite3
 
-    dump = (Path(__file__).parent / "data" / "database_v2.sql").read_text(encoding="utf-8")
+    dump = (Path(__file__).parent / "samples" / "database_v2.sql").read_text(encoding="utf-8")
     con = sqlite3.connect(settings.db_path)
     con.executescript(dump.replace("HOME", str(settings.home).replace("'", "''")))
     con.close()

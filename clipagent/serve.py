@@ -18,6 +18,10 @@ def _end_with_parent() -> None:
 
 
 if __name__ == "__main__":
+    from clipagent import quiet
+
+    quiet.harmless_messages()
+
     from streamlit.web import cli
 
     threading.Thread(target=_end_with_parent, daemon=True).start()

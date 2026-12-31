@@ -16,6 +16,7 @@ import re
 import time
 from pathlib import Path
 from sqlite3 import Row
+from urllib.parse import urlsplit
 
 from .. import captions, rights
 from ..config import Settings
@@ -24,7 +25,7 @@ from ..errors import DuplicateError, PermanentError, RetryLater
 from ..jobs import enqueue
 from ..metadata import clean, shorten
 from ..transcribe import Transcript, Word
-from .base import NeedsReview, Post, Publisher
+from .base import ConnectionExpired, NeedsReview, Post, Publisher
 from .instagram import InstagramPublisher
 from .youtube import YouTubePublisher
 
@@ -32,6 +33,35 @@ log = logging.getLogger("clipagent.publish")
 
 PLATFORMS = ("youtube", "instagram")
 DAY = 86_400
+YOUTUBE_STATE = "youtube_connection"
+_MODE = "mode"
+
+
+def current_mode(db: Database, settings: Settings) -> str:
+    """The mode chosen in the dashboard, or else the one in config.toml. A later change of the file wins."""
+    written = settings.publishing.mode
+    choice = db.preference(_MODE)
+    if written == "off" or not choice or choice["file"] != written:
+        return written
+    return choice["mode"]
+
+
+def switch_mode(db: Database, settings: Settings, mode: str, *, confirmed: bool = False) -> None:
+    """Change between rehearsal and real posting. config.toml is not touched.
+
+    Approvals keep the mode they were given in, so switching never turns a rehearsal into a post."""
+    if settings.publishing.mode == "off":
+        raise PermanentError("Publishing is switched off in config.toml, and that is respected here")
+    if mode not in ("dry_run", "live"):
+        raise PermanentError(f"Unknown mode {mode!r}")
+    if mode == "live" and not confirmed:
+        raise PermanentError("Real posting must be confirmed")
+    db.prefer(_MODE, {"mode": mode, "file": settings.publishing.mode})
+    db.event("publishing", f"Mode switched to {mode} by a person")
+
+
+def remember_connection(db: Database, state: str, message: str = "") -> None:
+    db.prefer(YOUTUBE_STATE, {"state": state, "message": message, "at": time.time()})
 
 
 def make_publisher(platform: str, settings: Settings) -> Publisher:
@@ -84,7 +114,7 @@ def approve(
     scheduled_at: float | None = None,
 ) -> int:
     """Record a person's decision to post one clip on one platform, and queue it."""
-    mode = settings.publishing.mode
+    mode = current_mode(db, settings)
     if platform not in PLATFORMS:
         raise PermanentError(f"Unknown platform {platform!r}")
     if mode == "off":
@@ -179,6 +209,64 @@ def accept_low_score(db: Database, clip_id: int) -> None:
     if not db.run("UPDATE clips SET low_score=2 WHERE id=? AND low_score=1 AND status='rendered'", clip_id):
         raise PermanentError(f"Clip {clip_id} is not waiting for this decision")
     db.event(f"clip:{clip_id}", "Accepted by a person in spite of its low score")
+
+
+_SITES = {"instagram": ("instagram.com",), "youtube": ("youtube.com", "youtu.be")}
+
+
+def _post_link(platform: str, url: str) -> str:
+    url = clean(url).strip()
+    if not url:
+        return ""
+    parts = urlsplit(url if "://" in url else f"https://{url}")
+    host = (parts.hostname or "").removeprefix("www.").removeprefix("m.")
+    if parts.scheme not in ("http", "https") or host not in _SITES[platform] or not parts.path.strip("/"):
+        raise PermanentError(
+            f"This is not a link to a post on {platform.title()}. Leave it empty if you have none"
+        )
+    query = f"?{parts.query}" if platform == "youtube" and "v=" in parts.query else ""  # no tracking codes
+    return f"https://www.{host}{parts.path.rstrip('/')}{query}"
+
+
+def posted_by_hand(db: Database, clip_id: int, platform: str, posted_at: float, url: str = "") -> int:
+    """Record a post the person made without this program. It counts like any other: never post this clip again."""
+    if platform not in PLATFORMS:
+        raise PermanentError(f"Unknown platform {platform!r}")
+    if posted_at > time.time() + 60:
+        raise PermanentError("The date lies in the future")
+    link = _post_link(platform, url)
+    clip = _clip(db, clip_id)
+    if clip["status"] != "rendered":
+        raise PermanentError(f"Clip {clip_id} is {clip['status']}, so it cannot have been posted")
+    with db.tx() as con:
+        twin = link and con.execute("SELECT clip_id FROM publications WHERE remote_url=?", (link,)).fetchone()
+        if twin and twin["clip_id"] != clip_id:
+            raise DuplicateError(f"This link already belongs to clip {twin['clip_id']}", twin["clip_id"])
+        old = con.execute(
+            "SELECT * FROM publications WHERE clip_id=? AND platform=?", (clip_id, platform)
+        ).fetchone()
+        if old and old["status"] in ("uploading", "published", "needs_review"):
+            raise DuplicateError(f"Clip {clip_id} is already {old['status']} for {platform}", old["id"])
+        if old:
+            con.execute(
+                "UPDATE jobs SET status='cancelled', updated_at=? WHERE kind='publish' AND target_id=?"
+                " AND status='queued'",
+                (time.time(), old["id"]),
+            )
+            con.execute("DELETE FROM publications WHERE id=?", (old["id"],))
+        number = con.execute(
+            "INSERT INTO publications (id, clip_id, platform, mode, status, privacy, approved_at, published_at,"
+            " remote_url, by_hand) VALUES (?,?,?,'live','published','public',?,?,?,1)",
+            (old["id"] if old else None, clip_id, platform, time.time(), posted_at, link or None),
+        ).lastrowid
+    db.event(f"clip:{clip_id}", f"Posted on {platform} by hand: {link or 'no link given'}")
+    return number
+
+
+def undo_by_hand(db: Database, publication_id: int) -> None:
+    """Correct a mistake. Only for posts a person recorded; real uploads of this program stay on record."""
+    if not db.run("DELETE FROM publications WHERE id=? AND by_hand=1", publication_id):
+        raise PermanentError(f"Post {publication_id} was not recorded by hand")
 
 
 def reject(db: Database, clip_id: int) -> None:
@@ -331,7 +419,7 @@ def publish_job(db: Database, settings: Settings, publication_id: int, publisher
         db.run("UPDATE publications SET status='dry_run_ok' WHERE id=? AND status='approved'", publication_id)
         log.info("Dry run: clip %d would be posted to %s", clip["id"], row["platform"])
         return
-    if settings.publishing.mode != "live":
+    if current_mode(db, settings) != "live":
         raise PermanentError("Live publishing was switched off after this clip was approved")
     if publisher.missing():
         raise PermanentError(publisher.missing())
@@ -344,6 +432,10 @@ def publish_job(db: Database, settings: Settings, publication_id: int, publisher
         result = publisher.publish(post, json.loads(row["remote_state"]), save)
     except NeedsReview as exc:
         db.run("UPDATE publications SET status='needs_review', error=? WHERE id=?", str(exc), publication_id)
+        raise
+    except ConnectionExpired as exc:
+        if row["platform"] == "youtube":
+            remember_connection(db, "expired", str(exc))
         raise
     db.run(
         "UPDATE publications SET status='published', remote_id=?, remote_url=?, published_at=?, remote_state='{}',"

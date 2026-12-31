@@ -13,7 +13,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from clipagent import captions, cleanup, ingest, rights
+from clipagent import captions, cleanup, desktop, ingest, rights
 from clipagent.config import load_settings
 from clipagent.db import Database
 from clipagent.errors import ClipAgentError
@@ -39,9 +39,15 @@ except ClipAgentError as error:
 settings.ensure_dirs()
 _logging(str(settings.logs_dir))
 db = Database(settings.db_path)
-MODE = settings.publishing.mode
+MODE = service.current_mode(db, settings)
 PAGE_SIZE = 8
+INSTAGRAM_CONNECTED = service.make_publisher("instagram", settings).missing() is None
 VIDEO_TYPES = ["mp4", "mov", "mkv", "webm", "m4v", "avi"]
+PRIVACY = {
+    "private": "Private: only you",
+    "unlisted": "Unlisted: everyone with the link",
+    "public": "Public: everyone",
+}
 NAMES = {"youtube": "YouTube", "instagram": "Instagram"}
 
 
@@ -97,7 +103,7 @@ def show_problem(message: str | None) -> None:
 def banner() -> None:
     """Visible on every page: is anything really posted?"""
     if MODE == "live":
-        st.error("**LIVE MODE.** Clips you approve are really posted on your accounts.", icon="🔴")
+        st.error("**LIVE MODE.** Clips you approve are really posted on your YouTube channel.", icon="🔴")
     elif MODE == "off":
         st.info("**PUBLISHING IS OFF.** You can only make and review clips.", icon="⚪")
     else:
@@ -114,6 +120,76 @@ def table(rows, times: tuple[str, ...] = ()) -> None:
     )
 
 
+def _mode_switch() -> None:
+    if MODE == "off":
+        st.caption("Publishing is off in config.toml.")
+        return
+    if MODE == "live":
+        waiting = db.one("SELECT COUNT(*) AS n FROM publications WHERE status='approved' AND mode='live'")["n"]
+        if waiting:
+            st.caption(f"{waiting} approved clips wait to be posted. In DRY RUN they are not posted and must be"
+                       " approved again.")  # fmt: skip
+        if st.button("Switch to DRY RUN", width="stretch"):
+            act(service.switch_mode, db, settings, "dry_run", success="DRY RUN: nothing is posted any more.")
+        return
+    with st.expander("Switch to LIVE"):
+        st.write(
+            "In LIVE mode, each clip you approve is **really posted**. Clips you approved in DRY RUN are not"
+            " posted; they need a new approval."
+        )
+        sure = st.checkbox("Yes, I want to post for real", key="live_sure")
+        if st.button("Switch to LIVE now", type="primary", disabled=not sure):
+            st.session_state.pop("live_sure", None)
+            act(
+                service.switch_mode,
+                db,
+                settings,
+                "live",
+                confirmed=True,
+                success="LIVE: approved clips are posted.",
+            )
+
+
+def _youtube_connection() -> None:
+    publisher = service.make_publisher("youtube", settings)
+    saved = db.preference(service.YOUTUBE_STATE) or {}
+    state = saved.get("state")
+    if state == "connecting" and time.time() - saved["at"] < 330:
+        st.info("Finish the connection on Google's page in your browser, then press Refresh.")
+        return
+    if misnamed := publisher.misnamed_client():
+        st.warning(f"The file **{plain(misnamed.name)}** looks like your YouTube file, but has the wrong name.")
+        if st.button("Fix the file name", width="stretch"):
+            act(publisher.adopt_client, misnamed, success="Renamed. Now press Connect YouTube.")
+        return
+    if state == "failed":
+        st.error(problem(saved["message"]))
+    if publisher.missing() or not publisher.token_path.exists():
+        st.caption("YouTube: not connected")
+        if publisher.client_path.exists():
+            _connect_button("Connect YouTube")
+    elif state == "expired":
+        st.error("**The YouTube connection has ended.** Nothing can be posted until you renew it.")
+        _connect_button("Reconnect YouTube", primary=True)
+    else:
+        with st.expander("YouTube: connected"):
+            made = publisher.token_path.stat().st_mtime
+            st.caption(f"Since {when(made)}. Google ends the connection of a test app after 7 days.")
+            if state == "unknown":
+                st.caption("It could not be checked: no internet.")
+            _connect_button("Reconnect YouTube")
+
+
+def _connect_button(label: str, primary: bool = False) -> None:
+    if st.button(label, width="stretch", type="primary" if primary else "secondary"):
+
+        def connect() -> None:
+            service.remember_connection(db, "connecting")
+            desktop.connect_youtube()
+
+        act(connect, success="Google's page opens in your browser. Choose your channel there and allow uploading.")
+
+
 def sidebar() -> None:
     st.sidebar.title("Clip agent")
     alive = db.one("SELECT COUNT(*) AS n FROM workers WHERE seen_at > ?", time.time() - 90)["n"]
@@ -121,9 +197,10 @@ def sidebar() -> None:
         st.sidebar.success("Worker is running")
     else:
         st.sidebar.warning("Worker is stopped: videos are not processed. Use the start script.")
-    for platform in service.PLATFORMS:
-        missing = service.make_publisher(platform, settings).missing()
-        st.sidebar.caption(f"{NAMES[platform]}: {'not connected' if missing else 'connected'}")
+    with st.sidebar:
+        _mode_switch()
+        _youtube_connection()
+        st.caption("Instagram: " + ("connected" if INSTAGRAM_CONNECTED else "you post by hand (see Review)"))
     if st.sidebar.button("Refresh", width="stretch"):
         st.rerun()
 
@@ -413,37 +490,113 @@ def add_videos() -> None:
                 act(rights.revoke, db, a["id"], success="Authorization revoked.")
 
 
+def _copy_button(text: str, key: str) -> None:
+    """Copies in the browser. The text stands below, too, for the case that the browser does not allow it."""
+    data = json.dumps(text).replace("<", "\\u003c")  # cannot end the script early
+    page = f"""<button id="b" style="font:14px sans-serif;padding:.45rem .8rem;border:1px solid #bbb;
+      border-radius:.5rem;background:#fff;color:#222;cursor:pointer;width:100%">Copy caption</button><script>
+      const text = {data}, b = document.getElementById("b");
+      b.onclick = async () => {{
+        let ok = true;
+        try {{ await navigator.clipboard.writeText(text); }} catch (e) {{
+          const t = document.createElement("textarea");
+          t.value = text; document.body.append(t); t.select();
+          ok = document.execCommand("copy"); t.remove();
+        }}
+        b.textContent = ok ? "Copied" : "Please copy the text below";
+        setTimeout(() => b.textContent = "Copy caption", 2500);
+      }};</script>"""
+    if hasattr(st, "iframe"):
+        st.iframe(page, height=50)
+    else:
+        from streamlit.components.v1 import html
+
+        html(page, height=50)
+    with st.expander("Show the caption"):
+        st.code(text, language=None, wrap_lines=True)
+
+
+def _by_hand(clip, post) -> None:
+    """Instagram without a connection: everything that is needed to post from the phone or the website."""
+    key = clip["id"]
+    if post and post["status"] in ("uploading", "needs_review"):
+        return
+    if post and post["status"] == "published":
+        if post["by_hand"]:
+            link = f" · {post['remote_url']}" if post["remote_url"] else ""
+            st.caption(f"By hand on {when(post['published_at'])}{link}")
+            if st.button("Undo: it was not posted", key=f"undo{key}"):
+                act(service.undo_by_hand, db, post["id"], success="The record was removed.")
+        return
+    st.markdown("**Post on Instagram by hand**")
+    if st.button("Open clip folder", key=f"folder{key}", width="stretch"):
+        act(desktop.show_in_folder, Path(clip["path"]), success="The folder opens in another window.")
+    try:
+        ready = service.build_post(db, clip, "instagram", "public")
+        _copy_button(service.make_publisher("instagram", settings).caption(ready), f"copy{key}")
+    except ClipAgentError as exc:
+        show_problem(str(exc))
+        return
+    with st.expander("Mark as posted by hand"):
+        day = st.date_input("Date", key=f"hand_day{key}", max_value="today", format="DD/MM/YYYY")
+        link = st.text_input("Link to the post (optional)", key=f"hand_link{key}")
+        if st.button("Save", key=f"hand_save{key}"):
+            today = day == datetime.now().date()
+            at = time.time() if today else datetime.combine(day, datetime.min.time()).timestamp() + 12 * 3600
+            act(
+                service.posted_by_hand,
+                db,
+                key,
+                "instagram",
+                at,
+                link,
+                success=f"Recorded. Clip {key} counts as posted on Instagram and is not offered again.",
+            )
+
+
 def _approval(clip) -> None:
     posts = {p["platform"]: p for p in db.all("SELECT * FROM publications WHERE clip_id=?", clip["id"])}
     for post in posts.values():
         st.caption(f"{NAMES[post['platform']]}: {STATES.get(post['status'], post['status'])}")
         if post["status"] == "failed":
             show_problem(post["error"])
+    if not INSTAGRAM_CONNECTED:
+        _by_hand(clip, posts.get("instagram"))
     platforms = [
         p
         for p in service.PLATFORMS
-        if p not in posts or posts[p]["status"] in ("dry_run_ok", "failed", "cancelled")
+        if (p == "youtube" or INSTAGRAM_CONNECTED)
+        and (p not in posts or posts[p]["status"] in ("dry_run_ok", "failed", "cancelled"))
     ]
     if MODE == "off" or not platforms:
         return
     key = clip["id"]
-    cols = st.columns(2)
-    platform = cols[0].selectbox("Platform", platforms, key=f"platform{key}", format_func=NAMES.get)
+    st.markdown("**Post with this program**")
+    platform = platforms[0]
+    if len(platforms) > 1:
+        platform = st.selectbox("Platform", platforms, key=f"platform{key}", format_func=NAMES.get)
+    privacy = "public"
     if platform == "youtube":
-        choices = ["private", "unlisted", "public"]
-        privacy = cols[1].selectbox(
-            "Privacy", choices, key=f"privacy{key}", index=choices.index(settings.publishing.youtube_privacy)
+        privacy = st.radio(
+            "Who can see it on YouTube?", list(PRIVACY), key=f"privacy{key}", format_func=PRIVACY.get, index=0
         )
     else:
-        privacy = "public"
-        cols[1].caption("Reels are always public.")
+        st.caption("Reels are always public.")
     at = None
     if st.checkbox("Post later", key=f"later{key}"):
         picked = st.datetime_input("When", key=f"when{key}")
         at = picked.timestamp() if picked else None
-    ready = MODE != "live" or st.checkbox(
-        f"Yes, really post this clip on {NAMES[platform]} ({privacy})", key=f"sure{key}{platform}{privacy}"
-    )
+    ready = True
+    if privacy == "public":
+        # Its key changes with every choice, so an old tick never counts for a new decision.
+        ready = st.checkbox(
+            f"I understand: **everyone** can see this clip on {NAMES[platform]}",
+            key=f"public{key}{platform}{MODE}",
+        )
+    if MODE == "live":
+        ready &= st.checkbox(
+            f"Yes, really post this clip on {NAMES[platform]} ({privacy})", key=f"sure{key}{platform}{privacy}"
+        )
     if st.button(
         "Approve" if MODE == "live" else "Approve (dry run)",
         key=f"approve{key}",
@@ -611,7 +764,8 @@ def publishing() -> None:
                 act(service.cancel, db, post["id"], success="Approval withdrawn.")
     table(
         db.all(
-            "SELECT p.id, c.title, p.platform, p.mode, p.status, p.privacy, p.published_at AS published,"
+            "SELECT p.id, c.title, p.platform, CASE p.by_hand WHEN 1 THEN 'by hand' ELSE p.mode END AS mode,"
+            " p.status, p.privacy, p.published_at AS published,"
             " p.remote_url AS link, p.error FROM publications p JOIN clips c ON c.id=p.clip_id"
             " ORDER BY p.id DESC LIMIT 100"
         ),

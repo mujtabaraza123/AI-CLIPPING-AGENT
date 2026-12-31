@@ -52,6 +52,17 @@ jobs:
           .venv\Scripts\python -m pip install -q --prefer-binary -e ".[dev]"
           .venv\Scripts\python -m pytest -q -n auto --dist worksteal
 
+  windows-update:
+    # The owner's first update: an old installation with data, settings and a pretend secret gets this version.
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\update_check.ps1
+
   mac:
     # Runs the owner's setup and start scripts on real Macs: Apple chip and Intel.
     strategy:

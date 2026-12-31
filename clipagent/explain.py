@@ -41,7 +41,7 @@ _KNOWN = [
     (r"shorter than the minimum", "The video is too short to cut clips from it.", "Add a longer video."),
     (r"stopped unexpectedly", "The program was closed or crashed several times during this job.", "Close other programs to free memory, then press Retry."),
     (r"MemoryError|Unable to allocate|bad_alloc|Cannot allocate", "The computer ran out of memory.", 'Close other programs. For Urdu, set urdu_model = "small" in config.toml.'),
-    (r"no longer accepts", "The connection to the platform has expired.", "Connect the account again (see docs/PUBLISHING.md), then approve the clip again."),
+    (r"no longer accepts", "The connection to the platform has ended. Google ends the connection of a test app after 7 days.", "Press 'Reconnect YouTube' in the bar on the left, then approve the clip again."),
     (r"[Aa]uthorization .*(?:revoked|not cover|expired)|no longer authorized|No active authorization", "The permission for this video was withdrawn or does not cover it.", "Record a valid authorization under Add videos."),
     (r"Permission denied|Access is denied", "The agent may not read or write a file.", "Close programs that use the file, and check the folder's permissions."),
 ]  # fmt: skip

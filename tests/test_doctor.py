@@ -90,5 +90,5 @@ def test_scripts_are_well_formed():
         assert b"\r" not in data and data.isascii()
         if sys.platform != "win32":  # there, "bash" is only a placeholder
             assert subprocess.run(["bash", "-n", str(ROOT / name)]).returncode == 0
-    for name in ("setup-windows.bat", "start-windows.bat", "scripts/setup-windows.ps1", "scripts/start-windows.ps1", "scripts/common-windows.ps1"):
+    for name in ("setup-windows.bat", "start-windows.bat", "scripts/setup-windows.ps1", "scripts/start-windows.ps1", "scripts/common-windows.ps1", "update-windows.bat", "scripts/update-windows.ps1"):
         assert (ROOT / name).read_bytes().isascii()  # Windows PowerShell 5.1 misreads other characters

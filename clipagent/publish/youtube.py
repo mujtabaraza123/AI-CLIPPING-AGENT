@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 from pathlib import Path
 
 import requests
@@ -37,6 +39,30 @@ _EXPLAIN = {
 CATEGORY_IDS = {"education": "27", "technology": "28", "comedy": "23", "sports": "17", "entertainment": "24"}
 
 
+CONNECT_MINUTES = 5
+_LOOKS_LIKE_CLIENT = re.compile(
+    r"(?i)^(client_secret.*|you[ _\-]?tube[ _\-]*(client|secret|credentials).*|(oauth|google)?[ _\-]*client.*|"
+    r"credentials)\.json(\.json|\.txt)?$|^youtube_client(\.txt)?$"
+)
+
+
+def _files(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.iterdir() if p.is_file()) if folder.is_dir() else []
+
+
+def _client_kind(path: Path) -> str | None:
+    """'installed' or 'web' for a client file from Google, otherwise None."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    for kind in ("installed", "web"):
+        part = data.get(kind) if isinstance(data, dict) else None
+        if isinstance(part, dict) and part.get("client_id") and part.get("client_secret"):
+            return kind
+    return None
+
+
 class YouTubePublisher(Publisher):
     platform = "youtube"
 
@@ -57,16 +83,69 @@ class YouTubePublisher(Publisher):
             return None
         return "YouTube is not connected. Run: clipagent connect youtube"
 
+    def misnamed_client(self) -> Path | None:
+        """Google's client file saved under another name or in the program folder. Its content is never shown."""
+        if self.client_path.exists():
+            return None
+        folder = self.client_path.parent
+        candidates = [p for p in (*_files(folder), *_files(folder.parent)) if _LOOKS_LIKE_CLIENT.search(p.name)]
+        return next((p for p in candidates if _client_kind(p)), None)
+
+    def adopt_client(self, path: Path) -> None:
+        """Give the file the name this program expects."""
+        if self.client_path.exists():
+            raise PermanentError(f"{self.client_path.name} exists already")
+        write_secret(self.client_path, path.read_text(encoding="utf-8-sig"))
+        path.unlink()
+
     def connect(self) -> None:
         """Google's own consent page in the operator's browser. No password passes through this program."""
         if not self.client_path.exists():
+            found = self.misnamed_client()
             raise PermanentError(
-                f"Save your Google OAuth client file as {self.client_path} first" " (see docs/PUBLISHING.md)"
+                f"The file {found.name} must be named {self.client_path.name} and be in the folder"
+                f" {self.client_path.parent}"
+                if found
+                else f"Save your Google OAuth client file as {self.client_path} first (see docs/PUBLISHING.md)"
+            )
+        kind = _client_kind(self.client_path)
+        if kind != "installed":
+            raise PermanentError(
+                "The client file is for a website. In the Google Cloud console create a client of the type"
+                " 'Desktop app' and save its file instead"
+                if kind == "web"
+                else f"{self.client_path.name} is not the client file from Google. Download the JSON file of your"
+                " 'Desktop app' client again"
             )
         from google_auth_oauthlib.flow import InstalledAppFlow
 
         flow = InstalledAppFlow.from_client_secrets_file(str(self.client_path), SCOPES)
-        write_secret(self.token_path, flow.run_local_server(port=0).to_json())
+        try:
+            credentials = flow.run_local_server(port=0, timeout_seconds=CONNECT_MINUTES * 60)
+        except AttributeError as exc:  # what the library raises when nobody finished the page in time
+            raise PermanentError(
+                f"Google's page was not finished within {CONNECT_MINUTES} minutes. Try again when you are ready"
+            ) from exc
+        except Exception as exc:  # the person pressed Cancel, or Google refused
+            raise PermanentError(f"Google did not allow the connection ({type(exc).__name__}). Try again") from exc
+        write_secret(self.token_path, credentials.to_json())
+
+    def connection(self) -> str:
+        """Ask Google whether the saved connection still works: 'ok', 'expired', or 'unknown' when offline."""
+        from google.auth.exceptions import GoogleAuthError, RefreshError
+        from google.auth.transport.requests import Request
+        from google.oauth2.credentials import Credentials
+
+        try:
+            credentials = Credentials.from_authorized_user_file(str(self.token_path), SCOPES)
+            credentials.refresh(Request())
+        except RefreshError as exc:
+            return "unknown" if getattr(exc, "retryable", False) else "expired"
+        except ValueError:
+            return "expired"  # incomplete file
+        except (GoogleAuthError, OSError):
+            return "unknown"
+        return "ok"
 
     def _http(self) -> requests.Session:
         if self._session is None:

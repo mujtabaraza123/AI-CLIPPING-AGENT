@@ -12,22 +12,12 @@ from . import media
 from .config import Settings
 from .db import Database
 from .errors import ClipAgentError
+from .jobs import OPEN_FAILURES
+from .models import fetch, is_present
 from .publish import service
 
 SETUP = "Run the setup script again."
 WANTED_GB = 10
-
-
-def _model_present(name: str) -> bool:
-    if Path(name).is_dir():
-        return True
-    try:
-        from faster_whisper.utils import download_model
-
-        download_model(name, local_files_only=True)
-        return True
-    except Exception:  # the hub client raises many unrelated types for "not here"
-        return False
 
 
 def _caption_test() -> None:
@@ -93,7 +83,7 @@ def cmd_doctor(args, db: Database, settings: Settings) -> int:
             problem(f"{name} does not work. ({type(exc).__name__}: {exc})", SETUP)
 
     model, urdu = settings.transcribe.whisper_model, settings.transcribe.urdu_model
-    if _model_present(model):
+    if is_present(model):
         good("The speech model is downloaded")
     else:
         note(
@@ -101,7 +91,7 @@ def cmd_doctor(args, db: Database, settings: Settings) -> int:
             "This happens by itself with the first video, or run: clipagent models",
         )
     if urdu and urdu != model:
-        if _model_present(urdu):
+        if is_present(urdu):
             good("The Urdu speech model is downloaded")
         else:
             note(
@@ -134,21 +124,26 @@ def cmd_doctor(args, db: Database, settings: Settings) -> int:
     else:
         note("Deno is not installed.", "Only some YouTube videos need it. It is free: https://deno.com")
 
-    for name in service.PLATFORMS:
-        missing = service.make_publisher(name, settings).missing()
-        label = {"youtube": "YouTube", "instagram": "Instagram"}[name]
-        if missing:
-            note(f"{label} is not connected.", "Needed only for real posting. See docs/PUBLISHING.md")
-        else:
-            good(f"{label} is connected")
+    youtube = service.make_publisher("youtube", settings)
+    state = (db.preference(service.YOUTUBE_STATE) or {}).get("state")
+    if youtube.missing():
+        note("YouTube is not connected.", "Needed only for real posting. See docs/PUBLISHING.md")
+    elif state == "expired":
+        note("The YouTube connection has ended.", "Press 'Reconnect YouTube' in the dashboard.")
+    else:
+        good("YouTube is connected")
+    if service.make_publisher("instagram", settings).missing():
+        good("Instagram: you post by hand. The dashboard helps with the folder, the caption and the record")
+    else:
+        good("Instagram is connected for automatic posting")
 
-    mode = settings.publishing.mode
+    mode = service.current_mode(db, settings)
     print("\n" + {
         "dry_run": "Mode: DRY RUN. Nothing is ever posted.",
         "off": "Mode: publishing is off.",
         "live": "Mode: LIVE. Clips you approve are really posted.",
     }[mode])  # fmt: skip
-    failed = db.one("SELECT COUNT(*) AS n FROM jobs WHERE status='failed'")["n"]
+    failed = db.one(f"SELECT COUNT(*) AS n FROM jobs WHERE {OPEN_FAILURES}")["n"]
     if failed:
         print(f"{failed} jobs failed. Open the dashboard, page 'Jobs and logs', to see why.")
     print(
@@ -158,17 +153,12 @@ def cmd_doctor(args, db: Database, settings: Settings) -> int:
 
 
 def cmd_models(args, db: Database, settings: Settings) -> int:
-    from faster_whisper.utils import download_model
-
     names = [settings.transcribe.whisper_model]
     if args.urdu and settings.transcribe.urdu_model:
         names.append(settings.transcribe.urdu_model)
     for name in names:
-        if Path(name).is_dir():
-            continue
-        print(f"Downloading the speech model {name} ...")
         try:
-            download_model(name)
+            fetch(name, lambda text: print(f"  {text}", flush=True))
         except Exception as exc:  # the hub client raises many unrelated types
             print(f"The download failed: {type(exc).__name__}: {str(exc)[:300]}")
             print("Check your internet connection. The agent tries again by itself with the first video.")

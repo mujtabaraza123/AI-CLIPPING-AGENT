@@ -10,7 +10,7 @@ stop() {
   exit 1
 }
 
-echo "Clip agent setup. This takes about 5 to 20 minutes."
+echo "Clip agent setup. This takes about 5 to 30 minutes, depending on your internet connection."
 
 echo
 echo "Step 1 of 4: Python, FFmpeg and Deno"
@@ -25,13 +25,13 @@ if ! { [ -x "$TOOLS/env/bin/python3.13" ] && [ -x "$TOOLS/env/bin/deno" ] && ffm
   esac
   mkdir -p "$TOOLS" || stop "This folder cannot be written to. Move it to your Documents folder and run this again."
   installer="$TOOLS/micromamba.tar.bz2"
-  curl --fail --location --silent --show-error --retry 3 --output "$installer" \
+  curl --fail --location --progress-bar --retry 3 --output "$installer" \
     "https://conda.anaconda.org/conda-forge/$platform/micromamba-2.10.0-1.tar.bz2" ||
     stop "The download failed. Check your internet connection and run this again."
   echo "$sum  $installer" | shasum -a 256 -c - >/dev/null ||
     stop "The downloaded installer is damaged. Run this again."
   tar -xjf "$installer" -C "$TOOLS" bin/micromamba || stop "The installer could not be unpacked. Is the disk full?"
-  "$TOOLS/bin/micromamba" create --yes --quiet --no-rc --root-prefix "$TOOLS/cache" --prefix "$TOOLS/env" \
+  "$TOOLS/bin/micromamba" create --yes --no-rc --root-prefix "$TOOLS/cache" --prefix "$TOOLS/env" \
     --override-channels --channel conda-forge python=3.13 "ffmpeg=*=gpl*" deno ||
     stop "Python, FFmpeg and Deno could not be installed. Check your internet connection and run this again."
   rm -rf "$TOOLS/cache" "$installer"
@@ -43,8 +43,7 @@ PYTHON="$TOOLS/env/bin/python3.13"
 echo
 echo "Step 2 of 4: the clip agent"
 [ -x .venv/bin/python ] || "$PYTHON" -m venv .venv || stop "The program folder could not be prepared. Is the disk full?"
-.venv/bin/python -m pip install --quiet --upgrade pip
-.venv/bin/python -m pip install --quiet --upgrade --prefer-binary --editable . ||
+.venv/bin/python scripts/install_parts.py ||
   stop "Downloading the program parts failed. Check your internet connection and run this again."
 [ -f config.toml ] || cp config.example.toml config.toml
 chmod +x start-mac.command

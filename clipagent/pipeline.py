@@ -25,6 +25,8 @@ from .render import render_clip
 from .transcribe import Transcript, Word, transcribe
 
 log = logging.getLogger("clipagent.pipeline")
+# Seconds until the YouTube connection is checked again. An ended one stays ended until a new one is made.
+LOOK_AGAIN = {"ok": 6 * 3600, "unknown": 900, "connecting": 360, "failed": 600, "expired": float("inf")}
 
 
 class Pipeline:
@@ -277,6 +279,23 @@ class Pipeline:
         added = ingest.discover_channel(self.db, self.settings, authorization_id)
         if added:
             self.db.event(f"authorization:{authorization_id}", f"Found {len(added)} new videos")
+
+    def tick(self) -> None:
+        """Regular duties of the worker, between two jobs."""
+        self.schedule_discovery()
+        self.check_connection()
+
+    def check_connection(self) -> None:
+        """Notice an ended YouTube connection before a post fails because of it."""
+        publisher = service.make_publisher("youtube", self.settings)
+        if publisher.missing():
+            return
+        known = self.db.preference(service.YOUTUBE_STATE)
+        if known:
+            newer = publisher.token_path.stat().st_mtime > known["at"]
+            if not newer and time.time() - known["at"] < LOOK_AGAIN[known["state"]]:
+                return
+        service.remember_connection(self.db, publisher.connection())
 
     def schedule_discovery(self) -> None:
         """Queue a feed check for every watched channel that is due."""

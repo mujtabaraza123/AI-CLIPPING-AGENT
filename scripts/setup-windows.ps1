@@ -34,7 +34,8 @@ function Find-Python {
     return $null
 }
 
-Write-Host "Clip agent setup. This takes about 5 to 15 minutes." -ForegroundColor Cyan
+Write-Host "Clip agent setup. This takes about 5 to 30 minutes, depending on your internet connection." -ForegroundColor Cyan
+Write-Host "You always see what is happening. If nothing new appears for more than 2 minutes, something is wrong."
 Update-Path
 
 Write-Host "`nStep 1 of 4: Python"
@@ -60,18 +61,19 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
     & $python -m venv .venv
     if ($LASTEXITCODE -ne 0) { Stop-Setup "The program folder could not be prepared. Is the disk full?" }
 }
-& .venv\Scripts\python.exe -m pip install --quiet --upgrade pip
-& .venv\Scripts\python.exe -m pip install --quiet --upgrade --prefer-binary --editable .
+& .venv\Scripts\python.exe scripts\install_parts.py
 if ($LASTEXITCODE -ne 0) { Stop-Setup "Downloading the program parts failed. Check your internet connection and run this again." }
 if (-not (Test-Path "config.toml")) { Copy-Item "config.example.toml" "config.toml" }
 
 Write-Host "`nStep 4 of 4: speech recognition model"
-if (-not $env:CI) {
+if ($env:CLIPAGENT_UPDATE) {
+    if (-not $env:CI) { & .venv\Scripts\clipagent.exe models }
+} elseif (-not $env:CI) {
     $answer = Read-Host "Will you use videos in Urdu? This downloads 1.6 GB more, once. Type y or n"
     if ($answer -match "^[yY]") { & .venv\Scripts\clipagent.exe models --urdu } else { & .venv\Scripts\clipagent.exe models }
 }
 
-Write-Host ""
+Write-Host "`nChecking everything. This takes about a minute."
 & .venv\Scripts\clipagent.exe doctor
 if ($LASTEXITCODE -ne 0) { Stop-Setup "Something is missing. See the lines marked PROBLEM above." }
 Write-Host "`nSETUP FINISHED. Now double-click start-windows.bat" -ForegroundColor Green

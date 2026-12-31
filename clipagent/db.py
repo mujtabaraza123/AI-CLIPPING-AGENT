@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -10,7 +11,7 @@ from pathlib import Path
 
 from .logs import redact
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS authorizations (
@@ -76,8 +77,25 @@ CREATE INDEX IF NOT EXISTS jobs_ready ON jobs (status, run_after);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY, ts REAL NOT NULL, level TEXT NOT NULL, subject TEXT NOT NULL, message TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS watched_files (
+  path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL NOT NULL,
+  state TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', seen_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS workers (name TEXT PRIMARY KEY, seen_at REAL NOT NULL);
 """
+
+
+# Columns added after the first version. Older databases get them when they are opened; their data stays as it is.
+ADDED_COLUMNS = (
+    ("clips", "captions", "TEXT"),  # words corrected by a person
+    ("clips", "revision", "INTEGER NOT NULL DEFAULT 0"),  # grows when the video must be made again
+    ("clips", "low_score", "INTEGER NOT NULL DEFAULT 0"),  # below the minimum: offered for review only
+    ("sources", "analysis", "TEXT"),  # what the last search for moments found, for explanations
+    ("jobs", "dismissed_at", "REAL"),  # a person has seen this failure and hid it
+    ("authorizations", "channel_name", "TEXT"),
+    ("publications", "by_hand", "INTEGER NOT NULL DEFAULT 0"),  # posted by the person, not by this program
+)
 
 
 class Database:
@@ -94,14 +112,10 @@ class Database:
         try:
             con.execute("PRAGMA journal_mode=WAL")
             con.executescript(SCHEMA)
-            present = [row["name"] for row in con.execute("PRAGMA table_info(clips)")]
-            for name, kind in (
-                ("captions", "TEXT"),  # words corrected by a person
-                ("revision", "INTEGER NOT NULL DEFAULT 0"),  # grows when the video must be made again
-            ):
-                if name not in present:
+            for table, name, kind in ADDED_COLUMNS:
+                if name not in [row["name"] for row in con.execute(f"PRAGMA table_info({table})")]:
                     try:
-                        con.execute(f"ALTER TABLE clips ADD COLUMN {name} {kind}")
+                        con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
                     except sqlite3.OperationalError as exc:  # another process was faster
                         if "duplicate column" not in str(exc):
                             raise
@@ -145,6 +159,20 @@ class Database:
         """Execute one write; returns the number of rows changed."""
         with self.tx() as con:
             return con.execute(sql, args).rowcount
+
+    def preference(self, key: str, default=None):
+        """A choice made in the dashboard. (Everything else is configured in config.toml.)"""
+        row = self.one("SELECT value FROM preferences WHERE key=?", key)
+        return json.loads(row["value"]) if row else default
+
+    def prefer(self, key: str, value) -> None:
+        self.run(
+            "INSERT INTO preferences (key, value, updated_at) VALUES (?,?,?)"
+            " ON CONFLICT (key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            key,
+            json.dumps(value),
+            time.time(),
+        )
 
     def event(self, subject: str, message: str, level: str = "info") -> None:
         self.run(

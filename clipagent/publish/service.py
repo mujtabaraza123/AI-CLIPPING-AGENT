@@ -92,6 +92,11 @@ def approve(
     clip = _clip(db, clip_id)
     if clip["status"] != "rendered":
         raise PermanentError(f"Clip {clip_id} is {clip['status']}; only rendered clips can be approved")
+    if clip["low_score"] == 1:
+        raise PermanentError(
+            f"Clip {clip_id} has a low score and is offered for review only. Watch it, and accept it first if you"
+            " like it"
+        )
     # Instagram has no private posts; being honest about that beats storing a wish.
     privacy = "public" if platform == "instagram" else privacy or settings.publishing.youtube_privacy
     if privacy not in ("private", "unlisted", "public"):
@@ -167,6 +172,13 @@ def resolve(db: Database, publication_id: int, is_online: bool, url: str = "") -
         )
         == 1
     )
+
+
+def accept_low_score(db: Database, clip_id: int) -> None:
+    """A person watched a low-score clip and wants to keep it. Every post still needs its own approval."""
+    if not db.run("UPDATE clips SET low_score=2 WHERE id=? AND low_score=1 AND status='rendered'", clip_id):
+        raise PermanentError(f"Clip {clip_id} is not waiting for this decision")
+    db.event(f"clip:{clip_id}", "Accepted by a person in spite of its low score")
 
 
 def reject(db: Database, clip_id: int) -> None:

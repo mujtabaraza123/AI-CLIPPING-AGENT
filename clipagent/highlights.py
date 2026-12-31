@@ -28,6 +28,8 @@ log = logging.getLogger("clipagent.highlights")
 STEP = 0.1  # seconds per loudness value
 PAUSE = 0.6
 MAX_SENTENCE = 14.0
+LIKELY = 0.5
+LOW_SCORE_CLIPS = 3
 SIMILAR_TEXT = 0.45
 _END = re.compile(r"[.!?\u2026\u06d4\u061f\u0964\u3002\uff01\uff1f][\"'\u201d\u2019)]*$")
 _ABBREVIATION = re.compile(r"^[\"'(]*(?:[A-Z]|Mr|Mrs|Ms|Dr|Prof|St|Gen|Col|Lt|Sr|Jr|vs|e\.g|i\.e)\.$")
@@ -38,8 +40,10 @@ _QUESTION = re.compile(r"[?\u061f\uff1f]")
 @dataclass(frozen=True)
 class Sentence:
     words: list[Word]
-    opens: bool = True  # begins where the speaker begins a sentence
-    closes: bool = True  # ends where the speaker ends one
+    # Does it begin and end where the speaker begins and ends a sentence? 1: yes, 0: no, LIKELY: probably.
+    # Speech recognition often leaves out full stops, so this cannot always be known.
+    opens: float = 1.0
+    closes: float = 1.0
 
     @property
     def start(self) -> float:
@@ -64,10 +68,24 @@ class Candidate:
     category: str
     reasons: list[str] = field(default_factory=list)
     title: str = ""
+    complete: bool = True  # whole sentences from start to end
+    weak: tuple[str, ...] = ()  # what kept the score down
+
+
+@dataclass(frozen=True)
+class Report:
+    """What a search found, and enough about the rest to explain an empty result."""
+
+    chosen: list[Candidate]
+    low: list[Candidate]  # best complete moments below the minimum; only filled when `chosen` is empty
+    summary: dict
 
 
 def split_sentences(words: Iterable[Word]) -> list[Sentence]:
-    """Split at full stops and pauses. A longer run is divided at its best comma or breath and marked as cut."""
+    """Split at full stops and pauses. A longer run is divided at its best comma or breath and marked as cut.
+
+    Text without full stops is common: recognised Urdu, subtitles made by a computer, sometimes English. There the
+    closing verb (Urdu), the pause and the next word tell where a sentence ends."""
     runs: list[list[Word]] = []
     current: list[Word] = []
     for word in words:
@@ -80,47 +98,105 @@ def split_sentences(words: Iterable[Word]) -> list[Sentence]:
             current = []
     if current:
         runs.append(current)
-    # Recognised Urdu usually has no full stops. Then a pause ends a sentence only after a closing verb.
     count = sum(len(run) for run in runs)
-    in_urdu = sum(urdu.has_urdu(w.text) for run in runs for w in run) > count / 2
-    any_urdu = in_urdu or urdu.is_roman_urdu(" ".join(w.text for run in runs for w in run))
-    unmarked = in_urdu and sum(bool(_END.search(w.text)) for run in runs for w in run) < count / 40
+    unmarked = sum(bool(_END.search(w.text)) for run in runs for w in run) < count / 40
+    share = sum(urdu.has_urdu(w.text) for run in runs for w in run) / max(count, 1)
+    roman = share < 0.2 and urdu.is_roman_urdu(" ".join(w.text for run in runs for w in run))
+    any_urdu = share >= 0.2 or roman
+    # In mixed speech each stretch is judged by its own script.
+    in_urdu = [any_urdu and (roman or any(urdu.has_urdu(w.text) for w in run)) for run in runs]
 
     def barred(run: list[Word], k: int) -> bool:
         return any_urdu and lexicon.cannot_open(run[k].text, run[k + 1].text if k + 1 < len(run) else "")
 
-    def finished_run(run: list[Word]) -> bool:
+    def verb(run: list[Word], k: int, firm: bool = False) -> bool:
+        """Is there a closing verb right before word `k`?"""
+        text = Text(" ".join(w.text for w in run[max(0, k - 8) : k]), True if roman else None)
+        return lexicon.urdu_sentence_end(text, firm)
+
+    def ending(run: list[Word], urdu_run: bool) -> float:
+        """How surely does the speaker end a sentence at the pause after this run?"""
+        if _END.search(run[-1].text):
+            return 1.0
         if _SOFT_END.search(run[-1].text):
-            return False  # a pause after a comma is a breath, not an end
-        return not unmarked or lexicon.urdu_sentence_end(Text(" ".join(w.text for w in run)))
+            return 0.0  # a pause after a comma is a breath, not an end
+        if not unmarked:
+            return 1.0
+        if urdu_run:
+            return 1.0 if verb(run, len(run)) else 0.0
+        return 0.0 if lexicon.unfinished(run[-1].text) else 1.0
 
     sentences: list[Sentence] = []
-    for run in runs:
-        opens = True
+    pieces = _at_verbs(runs, in_urdu, verb, barred) if unmarked else zip(runs, in_urdu, strict=True)
+    for run, urdu_run in pieces:
+        opens = 1.0
         while run[-1].end - run[0].start > MAX_SENTENCE and len(run) > 1:
             limit = run[0].start + MAX_SENTENCE
             options = [k for k in range(1, len(run)) if run[k - 1].end <= limit] or [1]
             half = [k for k in options if run[k - 1].end - run[0].start > MAX_SENTENCE / 3] or options
 
+            def certainty(k: int, run: list[Word] = run, urdu_run: bool = urdu_run) -> float:
+                """How likely does a new sentence begin at word `k`, although no full stop says so?"""
+                if _SOFT_END.search(run[k - 1].text) or barred(run, k):
+                    return 0.0
+                if urdu_run:
+                    return 1.0 if verb(run, k) and not lexicon.carries_on(run[k].text) else 0.0
+                if not unmarked or lexicon.unfinished(run[k - 1].text):
+                    return 0.0
+                return LIKELY if lexicon.often_opens(run[k].text) or run[k].start - run[k - 1].end >= 0.3 else 0.0
+
             def quality(k: int, run: list[Word] = run) -> float:
                 gap = min(run[k].start - run[k - 1].end, PAUSE)
-                verb = lexicon.urdu_sentence_end(Text(" ".join(w.text for w in run[max(0, k - 8) : k])))
                 if barred(run, k):
                     return gap - 1
-                return gap + (0.35 if _SOFT_END.search(run[k - 1].text) else 0) + (0.4 if verb else 0)
+                return gap + (0.35 if _SOFT_END.search(run[k - 1].text) else 0) + 0.4 * certainty(k)
 
             cut = max(half, key=lambda k: (quality(k), k))
-            finished = lexicon.urdu_sentence_end(Text(" ".join(w.text for w in run[:cut])))
-            finished = finished and not barred(run, cut)
-            sentences.append(Sentence(run[:cut], opens, finished))
-            run, opens = run[cut:], finished
-        sentences.append(Sentence(run, opens, finished_run(run)))
+            sure = certainty(cut)
+            sentences.append(Sentence(run[:cut], opens, sure))
+            run, opens = run[cut:], sure
+        sentences.append(Sentence(run, opens, ending(run, urdu_run)))
     for k in range(1, len(sentences)):
-        if barred(sentences[k].words, 0) and not _END.search(sentences[k - 1].text):
-            sentences[k - 1] = replace(sentences[k - 1], closes=False)
-        if not sentences[k - 1].closes and sentences[k].opens:
-            sentences[k] = replace(sentences[k], opens=False)
+        before = sentences[k - 1]
+        if barred(sentences[k].words, 0) and not _END.search(before.text):
+            before = sentences[k - 1] = replace(before, closes=0.0)
+        if before.closes < sentences[k].opens:
+            sentences[k] = replace(sentences[k], opens=before.closes)
+    if sentences and not sentences[-1].closes and not lexicon.unfinished(sentences[-1].words[-1].text):
+        sentences[-1] = replace(sentences[-1], closes=LIKELY)  # the video itself ends here
     return sentences
+
+
+def _changes_language(run: list[Word], k: int) -> bool:
+    """Mixed speech: several English words, a breath, then Urdu script. (The other way round, the verb decides.)"""
+    return (
+        5 <= k < len(run)
+        and run[k].start - run[k - 1].end >= 0.25
+        and urdu.has_urdu(run[k].text)
+        and not any(urdu.has_urdu(w.text) for w in run[k - 5 : k])
+        and not lexicon.unfinished(run[k - 1].text)
+    )
+
+
+def _at_verbs(runs, in_urdu, verb, barred) -> Iterable[tuple[list[Word], bool]]:
+    """Urdu spoken without pauses: a closing verb followed by a word that can open is the end of a sentence."""
+    count, since = 0, None  # of the sentence so far, which may have begun before a pause
+    for run, urdu_run in zip(runs, in_urdu, strict=True):
+        begin = 0
+        for k in range(1, len(run) + 1):
+            since = run[k - 1].start if since is None else since
+            count += 1
+            if not urdu_run or count < 5 or run[k - 1].end - since < 2:
+                continue
+            english = _changes_language(run, k)
+            if not english and not verb(run, k, True):
+                continue
+            if k == len(run):
+                count, since = 0, None
+            elif k < len(run) - 2 and not barred(run, k) and not lexicon.carries_on(run[k].text):
+                yield run[begin:k], not english
+                begin, count, since = k, 0, None
+        yield run[begin:], urdu_run
 
 
 def classify(text: str) -> str:
@@ -170,6 +246,9 @@ class _Audio:
 
 
 def _candidates(sentences: list[Sentence], audio: _Audio, settings: HighlightSettings) -> list[Candidate]:
+    whole = sentences[-1].end - sentences[0].start if sentences else 0
+    # Half a minute is a good length, but a short video cannot offer that.
+    good_length = float(np.clip(0.6 * whole, min(settings.min_seconds, 32), 32))
     durations = sum(s.end - s.start for s in sentences)
     usual_pace = sum(len(s.words) for s in sentences) / max(durations, 1)
     plain = [s.text for s in sentences]
@@ -184,13 +263,8 @@ def _candidates(sentences: list[Sentence], audio: _Audio, settings: HighlightSet
     confidence = [sum(w.prob for w in s.words) for s in sentences]
     found = []
     for i, first in enumerate(sentences):
-        clean_start = 1.0
-        if not first.opens:
-            clean_start = 0.0
-        elif weak[i]:
-            clean_start = 0.2
-        elif unclear[i]:
-            clean_start = 0.4
+        clean_start = 0.2 if weak[i] else 0.4 if unclear[i] else 1.0
+        clean_start *= (0.5 + 0.5 * first.opens) if first.opens else 0
         # Words within the first three seconds: a slow or silent opening loses viewers.
         early = sum(w.start < first.start + 3 for s in sentences[i : i + 3] for w in s.words)
         quick = min(1.0, early / max(3 * usual_pace, 1))
@@ -217,15 +291,14 @@ def _candidates(sentences: list[Sentence], audio: _Audio, settings: HighlightSet
             excitement = audio.excitement(start, end)
             pace = float(np.clip(0.5 + (count / length / max(usual_pace, 0.1) - 1), 0, 1))
             following = sentences[j + 1] if j + 1 < len(sentences) else None
-            if not last.closes:
-                clean_end = 0.0
-            elif following and following.start - last.end < PAUSE and (weak[j + 1] or not following.opens):
+            if following and following.start - last.end < PAUSE and (weak[j + 1] or not following.opens):
                 clean_end = 0.6  # the speaker carries straight on with the same thought
             elif following and _QUESTION.search(plain[j]):
                 clean_end = 0.6  # the answer would be missing
             else:
                 clean_end = 1.0
-            ideal = 1 - min(1.0, abs(length - 32) / 32)
+            clean_end *= (0.5 + 0.5 * last.closes) if last.closes else 0
+            ideal = 1 - min(1.0, abs(length - good_length) / 32)
             score = (
                 0.25 * hook * (0.6 + 0.4 * quick)
                 + 0.17 * emotion
@@ -237,12 +310,15 @@ def _candidates(sentences: list[Sentence], audio: _Audio, settings: HighlightSet
             )
             if not first.opens or not last.closes:
                 score *= 0.6  # half a sentence at either side: only when there is nothing better
+            elif min(first.opens, last.closes) < 1:
+                score *= 0.95
             if j > i and not (emotions[j] or topics[j] or hooks[j][0] >= 0.3):
                 score -= 0.05  # ends on a sentence that adds nothing: stopping earlier is better
             sure = sum(confidence[i : j + 1]) / count
             if sure < 0.6:
                 score *= max(0.3, sure / 0.6)  # the recogniser was guessing: the captions would be wrong
-            score -= 0.5 * max(0.0, silence / length - 0.1)
+            quiet = max(0.0, silence / length - 0.1)
+            score -= 0.5 * quiet
             score -= min(0.15, filler / count)
             reasons = list(reasons)
             if emotion > 0.4:
@@ -253,6 +329,17 @@ def _candidates(sentences: list[Sentence], audio: _Audio, settings: HighlightSet
                 reasons.append("unclear speech: check the captions")
             if clean_start == 1 and clean_end == 1:
                 reasons.append("complete thought")
+            complete = bool(first.opens and last.closes)
+            weaknesses = (
+                (hook < 0.2, "no strong opening"),
+                (emotion < 0.15, "calm wording"),
+                (excitement < 0.3, "quiet, even voice"),
+                (not first.opens, "begins in the middle of a sentence"),
+                (first.opens and clean_start < 0.5, "begins in the middle of a thought"),
+                (not last.closes, "ends in the middle of a sentence"),
+                (quiet > 0.05, "long silences"),
+                (sure < 0.6, "speech hard to understand"),
+            )
             found.append(
                 Candidate(
                     round(start, 2),
@@ -262,6 +349,8 @@ def _candidates(sentences: list[Sentence], audio: _Audio, settings: HighlightSet
                     round(max(0.0, score), 4),
                     _best_category(hits),
                     reasons,
+                    complete=complete,
+                    weak=tuple(text for applies, text in weaknesses if applies),
                 )
             )
     return found
@@ -301,8 +390,13 @@ def _wordless(duration: float, audio: _Audio, settings: HighlightSettings) -> li
     ]
 
 
+def shared(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """Seconds that two stretches have in common."""
+    return min(a[1], b[1]) - max(a[0], b[0])
+
+
 def overlaps(a: Candidate, b: Candidate) -> bool:
-    return min(a.end, b.end) - max(a.start, b.start) > 1.0
+    return shared((a.start, a.end), (b.start, b.end)) > 1.0
 
 
 def _pick(candidates: list[Candidate], count: int, min_score: float, diversity: float = 0.07) -> list[Candidate]:
@@ -377,24 +471,78 @@ def _refine_with_ollama(candidates: list[Candidate], settings: HighlightSettings
         return candidates
 
 
-def find_highlights(
-    words: list[Word], levels: np.ndarray, duration: float, settings: HighlightSettings
-) -> list[Candidate]:
+def _summary(words: list[Word], candidates: list[Candidate], settings: HighlightSettings) -> dict:
+    """Plain facts for the person who wonders why there are no (or only a few) clips."""
+    best = _pick(candidates, LOW_SCORE_CLIPS, 0.0, 0)
+    sure = sum(w.prob for w in words) / len(words) if words else 1.0
+    complete = any(c.complete for c in candidates)
+    if not candidates:
+        why = "no_length"
+    elif sure < 0.6:
+        why = "unclear"
+    elif not complete:
+        why = "incomplete"
+    else:
+        why = "weak"
+    return {
+        "why": why,
+        "words": len(words),
+        "min_score": settings.min_score,
+        "checked": len(candidates),
+        "best": [
+            {
+                "start": c.start,
+                "end": c.end,
+                "score": round(c.score, 2),
+                "complete": c.complete,
+                "weak": list(c.weak),
+            }
+            for c in best
+        ],
+    }
+
+
+def search(
+    words: list[Word],
+    levels: np.ndarray,
+    duration: float,
+    settings: HighlightSettings,
+    taken: Iterable[tuple[float, float]] = (),
+) -> Report:
+    """Find the best moments that do not overlap those already `taken`."""
     audio = _Audio(levels)
+    taken = list(taken)
+
+    def free(c: Candidate) -> bool:
+        return all(shared((c.start, c.end), span) <= 1.0 for span in taken)
+
     spoken = sum(w.end - w.start for w in words)
     if spoken < max(5.0, 0.05 * duration):
-        return _pick(_wordless(duration, audio, settings), settings.clips_per_source, settings.min_score, 0)
+        candidates = [c for c in _wordless(duration, audio, settings) if free(c)]
+        chosen = _pick(candidates, settings.clips_per_source, settings.min_score, 0)
+        return Report(chosen, [], _summary(words, candidates, settings) | {"why": "no_speech"})
     candidates = [
         replace(c, end=min(c.end, round(duration, 2)))
         for c in _candidates(split_sentences(words), audio, settings)
     ]
-    candidates = [c for c in candidates if c.end - c.start >= settings.min_seconds]
+    candidates = [c for c in candidates if c.end - c.start >= settings.min_seconds and free(c)]
     if settings.ollama_url and candidates:
         shortlist = _pick(candidates, settings.clips_per_source * 3, 0.0)
         candidates = _refine_with_ollama(shortlist, settings)
-    chosen = _pick(candidates, settings.clips_per_source, settings.min_score)
-    settled = [_settle(c, words, audio, duration) for c in chosen]
-    return [
-        s if settings.min_seconds <= s.end - s.start <= settings.max_seconds else c
-        for s, c in zip(settled, chosen, strict=True)
-    ]
+
+    def settle(picked: list[Candidate]) -> list[Candidate]:
+        settled = [_settle(c, words, audio, duration) for c in picked]
+        return [
+            s if settings.min_seconds <= s.end - s.start <= settings.max_seconds else c
+            for s, c in zip(settled, picked, strict=True)
+        ]
+
+    chosen = settle(_pick(candidates, settings.clips_per_source, settings.min_score))
+    low = [] if chosen else settle(_pick([c for c in candidates if c.complete], LOW_SCORE_CLIPS, 0.0))
+    return Report(chosen, low, _summary(words, candidates, settings))
+
+
+def find_highlights(
+    words: list[Word], levels: np.ndarray, duration: float, settings: HighlightSettings
+) -> list[Candidate]:
+    return search(words, levels, duration, settings).chosen

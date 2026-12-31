@@ -33,6 +33,7 @@ def add_authorization(
     *,
     channel_id: str = "",
     video_id: str = "",
+    channel_name: str = "",
     attribution: str = "",
     watch: bool = False,
 ) -> int:
@@ -61,8 +62,18 @@ def add_authorization(
     with db.tx() as con:
         return con.execute(
             "INSERT INTO authorizations (kind, channel_id, video_id, holder, evidence, attribution, watch,"
-            " created_at) VALUES (?,?,?,?,?,?,?,?)",
-            (kind, channel_id or None, video_id or None, holder, evidence, attribution, int(watch), time.time()),
+            " created_at, channel_name) VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                kind,
+                channel_id or None,
+                video_id or None,
+                holder,
+                evidence,
+                attribution,
+                int(watch),
+                time.time(),
+                channel_name.strip()[:200] or None,
+            ),
         ).lastrowid
 
 
@@ -99,16 +110,26 @@ def check_file(auth: Row) -> None:
         raise RightsError("A local file needs an own_file authorization")
 
 
-def check_youtube(auth: Row, *, video_id: str, channel_id: str | None, license_name: str | None) -> None:
+def check_youtube(
+    auth: Row, *, video_id: str, channel_id: str | None, license_name: str | None, channel_name: str | None = ""
+) -> None:
     """Compare what YouTube reports about a video with what the authorization covers."""
     if auth["kind"] == "own_file":
         raise RightsError("An own_file authorization does not cover YouTube videos")
     if auth["video_id"] and auth["video_id"] != video_id:
-        raise RightsError(f"Authorization {auth['id']} covers video {auth['video_id']}, not {video_id}")
-    if auth["channel_id"] and auth["channel_id"] != channel_id:
         raise RightsError(
-            f"Authorization {auth['id']} covers channel {auth['channel_id']},"
-            f" but this video belongs to {channel_id or 'an unknown channel'}"
+            f"Permission #{auth['id']} is only for one other video ({auth['video_id']}),"
+            f" not for this one ({video_id})"
+        )
+    if auth["channel_id"] and auth["channel_id"] != channel_id:
+        mine, other = auth["channel_name"] or auth["channel_id"], channel_name or channel_id
+        raise RightsError(
+            f"This video is from the channel \u201c{other}\u201d, but permission #{auth['id']} is only for the"
+            f" channel \u201c{mine}\u201d. Choose the permission that belongs to this video. If you have the right"
+            f" to use videos of \u201c{other}\u201d, record it first."
+            if other
+            else f"YouTube did not say which channel this video belongs to, so permission #{auth['id']}"
+            f" (\u201c{mine}\u201d) cannot be confirmed"
         )
     if auth["kind"] == "creative_commons" and "creative commons" not in (license_name or "").lower():
         raise RightsError("YouTube does not mark this video as Creative Commons")

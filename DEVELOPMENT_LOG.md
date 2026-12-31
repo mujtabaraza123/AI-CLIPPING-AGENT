@@ -296,4 +296,55 @@ Final state, run by GitHub on real machines (setup script, start script, then al
 Skipped everywhere: the real Whisper test, because it downloads a model; it passes in the build environment.
 Skipped on Windows: stopping by a Unix signal, which Windows does not have.
 
-**Next step:** nothing is left that can be done without the owner. See `MY_PENDING_TASKS.md`.
+# Third round (after the owner used the agent on Windows 11; decisions made independently)
+
+Reported as working on the real laptop: setup, dashboard, clips from a local file, connecting YouTube.
+
+## Part A, items 1 to 3: no clips, fairness, "Analyse again"
+
+**Was the scoring unfair? Yes.** Measured with the old and the new code on the same material:
+142 sentences that exist in English and Urdu with the same meaning (FLEURS, CC BY 4.0), romanised and mixed too, put
+together to talks of about 437 English words with the same timing; and real recognised speech cut into short videos.
+
+| Material | Old: best score, videos without a clip | New |
+|---|---|---|
+| Same talks with full stops: English / Urdu / Roman / mixed | .58 / .54 / .57 / .56, none | .59 / .58 / .58 / .58, none |
+| Same talks without full stops: English | .22, **100 %** | .49, none |
+| Same talks without full stops: Urdu / Roman / mixed | .51 / .54 / .50, none | .56 / .56 / .58, none |
+| Real Urdu speech, 150 words | .36, **36 %** | .45, none |
+| Real Urdu speech, 437 words | .44, none | .52, none |
+| Real Urdu speech, 437 words, with many long pauses added | .29, **8 of 9** | .40, 1 of 9 |
+| Real English speech, 150 / 437 words | .54-.57 / .60-.63, none | the same |
+
+Causes, and what was changed (the limit of 0.35 is the same as before):
+- Whisper often writes Urdu, and sometimes English, without full stops. Sentence ends were then guessed badly, and a
+  clip with an uncertain end lost 40 % of its score. Now closing verbs (Urdu, Roman Urdu), pauses, the next word and a
+  change of language are used in every language, and "probably an end" costs little. A clear cut inside a sentence
+  still costs 40 %.
+- The word lists found fewer strong words, numbers and topics in Urdu than in the same English sentences. They were
+  widened with the FLEURS *training* sentences until both were found equally often; the table uses other sentences.
+- 32 seconds was the ideal length even for a video of 60 seconds. The ideal now follows the length of the video.
+- Not proven: the owner's own video. It is not here. Its exact reason will be shown after "Analyse again".
+
+What a person sees now: the reason, the best scores, what lowered each, and the best 1 to 3 complete moments made as
+clips marked "Low score". They cannot be approved for any platform until the person presses "Accept this clip"
+(decision: "for review only" is enforced in the code, not only shown).
+
+"Analyse again" (dashboard, and `clipagent analyse NUMBER`) uses the saved transcript. It skips every stretch that has
+a clip, also a rejected one. A low-score clip that is now good enough keeps its number and loses the mark.
+
+## Part A, items 4 to 6: YouTube's bot check, rights form, dismissing
+
+- Bot check: one question, one refusal, no retry. Other waiting downloads fail at once without asking YouTube; a press
+  on Retry asks again after an hour at the earliest; watched channels are left alone for a day. No cookies, no
+  workaround. The message explains how to download the own video in YouTube Studio, and the file can be added right
+  there. The person must confirm that it is the same video. For Creative Commons this is refused when the licence mark
+  could not be read, because nothing would prove the licence.
+- Rights form: any normal video or channel link, or @name. YouTube's public name service, the public feed and the
+  channel page are asked, never the video itself. The name is shown before anything is saved. A video link means "only
+  this video" unless the person chooses the whole channel.
+- **Simulated only:** YouTube is blocked in the build environment, so the bot check, the name lookup and the channel
+  page are tested with stand-ins that answer like YouTube.
+- Dismiss and Dismiss all hide failures; they stay in the job table and in `clipagent status --all`. A post marked
+  needs_review is never hidden, not even if its job was dismissed earlier.
+- Database version 3. The upgrade is tested with a database written by the program of round two.

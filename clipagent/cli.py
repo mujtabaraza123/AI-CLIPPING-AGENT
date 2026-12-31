@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -19,8 +21,8 @@ from .config import Settings, load_settings
 from .db import Database
 from .doctor import cmd_doctor, cmd_models
 from .errors import ClipAgentError, PermanentError
-from .explain import explain
-from .jobs import JobQueue
+from .explain import explain, explain_search
+from .jobs import OPEN_FAILURES, JobQueue
 from .logs import setup_logging
 from .pipeline import Pipeline
 from .publish import service
@@ -40,13 +42,23 @@ def _table(rows, columns: list[str]) -> None:
 
 
 def cmd_authorize(args, db: Database, settings: Settings) -> int:
+    channel, video, name = args.channel or "", args.video or "", ""
+    if channel and not re.fullmatch(r"UC[\w-]{22}", channel):
+        link = ingest.look_up(channel)
+        if not link.channel_id:
+            raise PermanentError(link.note)
+        channel, name = link.channel_id, link.channel_name
+        print(f"Channel: {name or 'name unknown'} ({channel})")
+    if video and not re.fullmatch(r"[\w-]{11}", video):
+        video = ingest.parse_video_id(video)
     number = rights.add_authorization(
         db,
         args.kind,
         args.holder,
         args.evidence,
-        channel_id=args.channel or "",
-        video_id=args.video or "",
+        channel_id=channel,
+        video_id=video,
+        channel_name=name,
         attribution=args.credit or "",
         watch=args.watch,
     )
@@ -86,17 +98,49 @@ def cmd_add(args, db: Database, settings: Settings) -> int:
     return 0
 
 
+def cmd_analyse(args, db: Database, settings: Settings) -> int:
+    pipeline = Pipeline(db, settings)
+    pipeline.analyse_again(args.source)
+    print(f"Source {args.source} will be analysed again. Its saved transcript is used.")
+    return 0
+
+
+def cmd_dismiss(args, db: Database, settings: Settings) -> int:
+    if args.job is None and not args.all:
+        raise PermanentError("Name one failed job, or use --all")
+    count = JobQueue(db).dismiss(None if args.all else args.job)
+    if not count and not args.all:
+        raise PermanentError("Only failed jobs can be dismissed, and never a post that needs your decision")
+    print(f"{count} failures dismissed. They stay in the history: clipagent status --all")
+    return 0
+
+
 def cmd_status(args, db: Database, settings: Settings) -> int:
     print("Sources")
     _table(
         db.all("SELECT id, title, status, error FROM sources ORDER BY id DESC LIMIT 20"),
         ["id", "title", "status", "error"],
     )
+    for row in db.all(
+        "SELECT id, title, analysis FROM sources WHERE status='no_highlights' ORDER BY id DESC LIMIT 5"
+    ):
+        summary = json.loads(row["analysis"]) if row["analysis"] else None
+        what, todo = explain_search(summary)
+        print(f"\nSource {row['id']} has no clips. {what} {todo}")
+        for best in summary["best"] if summary else ():
+            print(
+                f"  {best['start']:7.1f}s to {best['end']:.1f}s  score {best['score']:.2f}"
+                f"  {', '.join(best['weak'])}"
+            )
+        print(f"  To search again: clipagent analyse {row['id']}")
+    failed = "status='failed'" if args.all else OPEN_FAILURES
     print("\nOpen or failed jobs")
     _table(
         db.all(
             "SELECT id, kind, target_id, status, attempts, error FROM jobs"
-            " WHERE status IN ('queued','running','failed') ORDER BY id DESC LIMIT 20"
+            f" WHERE status IN ('queued','running') OR ({failed})"
+            " ORDER BY id DESC LIMIT ?",
+            1000 if args.all else 20,
         ),
         ["id", "kind", "target_id", "status", "attempts", "error"],
     )
@@ -115,9 +159,10 @@ def cmd_clips(args, db: Database, settings: Settings) -> int:
     _table(
         db.all(
             "SELECT id, source_id, ROUND(end-start) AS seconds, ROUND(score,2) AS score, category, status,"
+            " CASE low_score WHEN 1 THEN 'Low score' WHEN 2 THEN 'accepted' ELSE '' END AS note,"
             " title, path FROM clips ORDER BY id DESC LIMIT 100"
         ),
-        ["id", "source_id", "seconds", "score", "category", "status", "title", "path"],
+        ["id", "source_id", "seconds", "score", "category", "status", "note", "title", "path"],
     )
     return 0
 
@@ -141,6 +186,12 @@ def cmd_approve(args, db: Database, settings: Settings) -> int:
             return 1
     number = service.approve(db, settings, args.clip, args.platform, privacy=args.privacy, scheduled_at=when)
     print(f"Post {number} approved ({settings.publishing.mode}).")
+    return 0
+
+
+def cmd_accept(args, db: Database, settings: Settings) -> int:
+    service.accept_low_score(db, args.clip)
+    print(f"Clip {args.clip} accepted. It can be approved now.")
     return 0
 
 
@@ -319,8 +370,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("kind", choices=list(rights.KINDS))
     p.add_argument("--holder", required=True, help="who owns the material")
     p.add_argument("--evidence", required=True, help="why you may use it, and where the proof is kept")
-    p.add_argument("--channel", help="channel ID (starts with UC)")
-    p.add_argument("--video", help="video ID (11 characters)")
+    p.add_argument("--channel", help="link to the channel or to any video of it, or its ID")
+    p.add_argument("--video", help="link to the only video this covers, or its ID")
     p.add_argument("--credit", help="credit line added to every post")
     p.add_argument("--watch", action="store_true", help="process new videos of this channel automatically")
     add("authorizations", cmd_authorizations, "list authorizations")
@@ -330,7 +381,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("source")
     p.add_argument("--auth", type=int, required=True, help="authorization that covers it")
     p.add_argument("--title")
-    add("status", cmd_status, "show sources, jobs and posts")
+    p = add("status", cmd_status, "show sources, jobs and posts")
+    p.add_argument("--all", action="store_true", help="also show failures that were dismissed")
+    for name in ("analyse", "analyze"):
+        p = add(name, cmd_analyse, "look for moments again, using the saved transcript")
+        p.add_argument("source", type=int)
+    p = add("dismiss", cmd_dismiss, "hide failed jobs you have seen; they stay in the history")
+    p.add_argument("job", type=int, nargs="?")
+    p.add_argument("--all", action="store_true", help="every failure, except posts that need your decision")
     add("clips", cmd_clips, "list clips")
     p = add("approve", cmd_approve, "approve one clip for one platform")
     p.add_argument("clip", type=int)
@@ -338,6 +396,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--privacy", choices=["private", "unlisted", "public"], help="YouTube only")
     p.add_argument("--at", help="local time to post, for example 2027-01-31T18:30")
     p.add_argument("--yes", action="store_true", help="do not ask for confirmation in live mode")
+    p = add("accept", cmd_accept, "keep a clip marked 'Low score' after watching it")
+    p.add_argument("clip", type=int)
     p = add("reject", cmd_reject, "discard a clip")
     p.add_argument("clip", type=int)
     p = add("cancel", cmd_cancel, "withdraw an approval before its upload starts")

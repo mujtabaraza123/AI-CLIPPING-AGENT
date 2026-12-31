@@ -25,6 +25,14 @@ LEASE_SECONDS = 120
 BACKOFF_BASE = 30
 BACKOFF_MAX = 3600
 
+# Never hidden: a post that may or may not be online. (An older failed job of the same post counts too.)
+DISMISSABLE = (
+    "NOT (kind='publish' AND EXISTS"
+    " (SELECT 1 FROM publications p WHERE p.id=jobs.target_id AND p.status='needs_review'))"
+)
+# Failures that still ask for attention.
+OPEN_FAILURES = f"status='failed' AND (dismissed_at IS NULL OR NOT {DISMISSABLE})"
+
 Handler = Callable[[int], None]
 FailureHook = Callable[[str, int, str], None]
 
@@ -130,13 +138,25 @@ class JobQueue:
         now = time.time()
         return (
             self.db.run(
-                "UPDATE OR IGNORE jobs SET status='queued', attempts=0, run_after=?, error=NULL, updated_at=?"
+                "UPDATE OR IGNORE jobs SET status='queued', attempts=0, run_after=?, error=NULL, updated_at=?,"
+                " dismissed_at=NULL"
                 " WHERE id=? AND status='failed' AND kind<>'publish'",
                 now,
                 now,
                 job_id,
             )
             == 1
+        )
+
+    def dismiss(self, job_id: int | None = None) -> int:
+        """Hide failures a person has seen (all of them without an ID). They stay in the history.
+
+        A post that may be online stays visible until someone has checked it."""
+        return self.db.run(
+            f"UPDATE jobs SET dismissed_at=? WHERE status='failed' AND dismissed_at IS NULL AND {DISMISSABLE}"
+            " AND id=COALESCE(?, id)",
+            time.time(),
+            job_id,
         )
 
 

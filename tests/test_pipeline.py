@@ -1,5 +1,6 @@
 """The whole path on real media: synthesized speech in, captioned vertical clips out."""
 
+import json
 import os
 import signal
 import subprocess
@@ -12,6 +13,7 @@ from conftest import CHANNEL, make_video, spoken
 from streamlit.testing.v1 import AppTest
 
 from clipagent import cleanup, cli, ingest, media, rights, transcribe
+from clipagent.db import Database
 from clipagent.errors import PermanentError
 from clipagent.jobs import enqueue
 from clipagent.pipeline import Pipeline
@@ -260,7 +262,7 @@ def test_dashboard_explains_problems(db, home, settings, file_auth, video):
     ingest.add_file(db, settings, video, file_auth)
     db.run("UPDATE sources SET status='failed', error='ERROR: [youtube] Sign in to confirm you\u2019re not a bot'")
     app = dashboard()
-    assert any("refusing automatic downloads" in e.value and "What to do" in e.value for e in app.error)
+    assert any("YouTube refused the download" in e.value and "What to do" in e.value for e in app.error)
     assert any("Sign in to confirm" in c.value for c in app.code)
 
 
@@ -283,24 +285,43 @@ def test_dashboard_live_needs_confirmation(db, home, settings, pipeline, file_au
     assert db.one("SELECT * FROM publications")["mode"] == "live"
 
 
-def test_dashboard_adds_authorization_and_video(db, home):
+def test_dashboard_adds_authorization_and_video(db, home, monkeypatch):
+    found = ingest.Link(CHANNEL, "Aap ka Channel", "abcdefghijk", "My talk")
+    monkeypatch.setattr(ingest, "look_up", lambda text: found if "abcdefghijk" in text else 1 / 0)
     app = dashboard()
     app.selectbox[0].set_value("own_channel").run()
-    values = {"Rights holder": "Me", "Channel ID": CHANNEL}
-    for field in app.text_input:
-        if field.label in values:
-            field.set_value(values[field.label])
+    assert not any(b.label == "Save authorization" for b in app.button)  # first the link, then the statement
+    next(t for t in app.text_input if "Link to the channel" in t.label).set_value("https://youtu.be/abcdefghijk").run()
+    app = press(app, "Find the channel")
+    assert any("Aap ka Channel" in m.value for m in app.markdown)
+    next(t for t in app.text_input if t.label == "Rights holder").set_value("Me")
     app.text_area[0].set_value("This is my own channel")
     app = press(app, "Save authorization")
     assert not db.all("SELECT * FROM authorizations")
     assert next(t for t in app.text_input if t.label == "Rights holder").value == "Me"  # nothing is lost
-    next(c for c in app.checkbox if "I confirm" in c.label).check()
+    next(c for c in app.checkbox if "I confirm" in c.label and "Aap ka Channel" in c.label).check()
     app = press(app, "Save authorization")
-    assert db.one("SELECT * FROM authorizations")["channel_id"] == CHANNEL
+    row = db.one("SELECT * FROM authorizations")
+    assert (row["channel_id"], row["channel_name"], row["video_id"]) == (CHANNEL, "Aap ka Channel", None)
+    app.selectbox[0].set_value("own_file").run()
     assert next(t for t in app.text_input if t.label == "Rights holder").value == ""
     next(t for t in app.text_input if t.label == "YouTube link").set_value("https://youtu.be/abcdefghijk")
     press(app, "Add video")
     assert db.one("SELECT * FROM sources")["external_id"] == "youtube:abcdefghijk"
+
+
+def test_dashboard_permission_is_for_one_video_unless_said_otherwise(db, home, monkeypatch):
+    monkeypatch.setattr(ingest, "look_up", lambda text: ingest.Link(CHANNEL, "Other", "abcdefghijk", "Talk"))
+    app = dashboard()
+    app.selectbox[0].set_value("permission").run()
+    next(t for t in app.text_input if "Link to the channel" in t.label).set_value("x").run()
+    app = press(app, "Find the channel")
+    next(t for t in app.text_input if t.label == "Rights holder").set_value("Other")
+    app.text_area[0].set_value("E-mail of 3 May, kept in Drive")
+    next(c for c in app.checkbox if "I confirm" in c.label and "Talk" in c.label).check()
+    press(app, "Save authorization")
+    row = db.one("SELECT * FROM authorizations")
+    assert (row["channel_id"], row["video_id"], row["channel_name"]) == (None, "abcdefghijk", "Other")
 
 
 def test_cleanup_keeps_what_is_needed(db, home, settings, pipeline, file_auth, talk, capsys):
@@ -343,3 +364,54 @@ def test_dashboard_shows_progress(db, home, settings, file_auth, video):
     db.run("UPDATE sources SET status='transcribing'")
     (settings.work_dir / "speech_1.json").write_text('{"done": 2, "run": ["base", "", "", true, [0, 1, 2, 3, 4]]}')
     assert any("part 3 of 4" in i.value for i in dashboard().info)
+
+
+@pytest.fixture
+def old_home(home, settings, tmp_path):
+    """A data folder written by the version of round two (database version 2), as on the owner's laptop."""
+    import sqlite3
+
+    dump = (Path(__file__).parent / "data" / "database_v2.sql").read_text(encoding="utf-8")
+    con = sqlite3.connect(settings.db_path)
+    con.executescript(dump.replace("HOME", str(settings.home).replace("'", "''")))
+    con.close()
+    make_video(settings.sources_dir / "0205929b30f1e6e9.mp4", seconds=21)
+    return home
+
+
+def test_an_older_database_keeps_working(old_home, settings, capsys):
+    db = Database(settings.db_path)
+    assert db.one("PRAGMA user_version")[0] == 3
+    assert [r["status"] for r in db.all("SELECT status FROM publications ORDER BY id")] == ["dry_run_ok", "needs_review"]
+    assert cli.main(["status"]) == 0
+    assert "older version" in capsys.readouterr().out
+    app = dashboard()
+    assert any("Dull" in w.value and "Analyse again" in w.value for w in app.warning)
+    assert any("needs your decision" in e.value or "need your decision" in e.value for e in app.error)
+    app = press(app, "Dismiss all")
+    left = db.all("SELECT * FROM jobs WHERE status='failed' AND dismissed_at IS NULL")
+    assert [j["kind"] for j in left] == ["publish"]
+    assert not any("could not be processed" in m.value for m in app.markdown)
+    press(app, "Analyse again")
+    assert cli.main(["worker", "--once"]) == 0
+    row = db.one("SELECT * FROM sources WHERE title='Dull'")
+    assert json.loads(row["analysis"])["words"] == 25
+    assert [r["id"] for r in db.all("SELECT id FROM clips WHERE source_id=1")] == [1]
+
+
+def test_dismiss_and_analyse_on_the_command_line(old_home, settings, capsys):
+    assert cli.main(["dismiss"]) == 2
+    assert cli.main(["dismiss", "--all"]) == 0
+    assert cli.main(["analyse", "2"]) == 0 and cli.main(["analyse", "3"]) == 2
+    capsys.readouterr()
+    cli.main(["status"])
+    hidden = capsys.readouterr().out
+    cli.main(["status", "--all"])
+    assert "[youtube]" in capsys.readouterr().out.split("Open or failed jobs")[1]
+    assert "[youtube]" not in hidden.split("Open or failed jobs")[1] and "NeedsReview" in hidden
+
+
+def test_dashboard_offers_the_file_when_youtube_refuses(old_home, settings):
+    app = dashboard()
+    assert any("YouTube refused the download" in e.value for e in app.error)
+    assert next(b for b in app.button if b.label == "Use this file").disabled

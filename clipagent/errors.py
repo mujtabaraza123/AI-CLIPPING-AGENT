@@ -13,6 +13,10 @@ class RightsError(PermanentError):
     """The source is not covered by an active authorization."""
 
 
+class BotCheck(PermanentError):
+    """YouTube wants proof that a person is watching. That is respected: nothing is tried again by itself."""
+
+
 class DuplicateError(PermanentError):
     """The same source or clip already exists."""
 

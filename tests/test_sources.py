@@ -249,3 +249,155 @@ def test_visual_duplicate_survives_reencoding(tmp_path, video):
     existing = [clip(id=7, frame_hashes=json.dumps(a))]
     assert dedupe.find_duplicate(clip(source_id=2, frame_hashes=b), existing) == 7
     assert dedupe.find_duplicate(clip(source_id=2, frame_hashes=c), existing) is None
+
+
+BOT = "ERROR: [youtube] abcdefghijk: Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser"
+
+
+@pytest.fixture
+def refused(monkeypatch):
+    """YouTube's bot check, as yt-dlp reports it. Counts how often YouTube was contacted."""
+    import yt_dlp
+
+    calls = []
+
+    def fail(self, url, **k):
+        calls.append(url)
+        assert not {"cookiefile", "cookiesfrombrowser"} & set(self.params)
+        raise yt_dlp.utils.DownloadError(BOT)
+
+    monkeypatch.setattr(yt_dlp.YoutubeDL, "extract_info", fail)
+    return calls
+
+
+def test_bot_check_is_respected(db, settings, channel_auth, refused, monkeypatch):
+    from clipagent.explain import explain
+    from clipagent.jobs import JobQueue
+    from clipagent.pipeline import Pipeline
+
+    pipeline = Pipeline(db, settings)
+    first = ingest.add_youtube(db, URL, channel_auth)
+    ingest.add_youtube(db, "https://youtu.be/zzzzzzzzzzz", channel_auth)
+    pipeline.worker().drain()
+    assert len(refused) == 1  # one question, one refusal: the second video does not ask again
+    assert [j["status"] for j in db.all("SELECT * FROM jobs")] == ["failed", "failed"]
+    what, todo = explain(db.one("SELECT error FROM sources WHERE id=?", first)["error"])
+    assert "refused" in what and "YouTube Studio" in todo and "file" in todo
+    JobQueue(db).retry(1)
+    pipeline.worker().drain()
+    assert len(refused) == 1
+    pipeline.schedule_discovery()  # the watched channel is left alone, too
+    assert not db.all("SELECT * FROM jobs WHERE kind='discover'")
+    db.prefer("youtube_refused_at", 0)
+    JobQueue(db).retry(1)
+    pipeline.worker().drain()
+    assert len(refused) == 2  # a person may ask again later
+
+
+def test_file_instead_of_a_refused_download(db, settings, channel_auth, refused, video, tmp_path):
+    from clipagent.pipeline import Pipeline
+
+    source = ingest.add_youtube(db, URL, channel_auth)
+    pipeline = Pipeline(db, settings)
+    pipeline.worker().drain()
+    ingest.attach_file(db, settings, source, video)
+    assert pipeline.worker().run_one()
+    row = db.one("SELECT * FROM sources")
+    assert row["path"] and row["kind"] == "youtube" and row["error"] is None and len(refused) == 1
+    assert db.one("SELECT dismissed_at FROM jobs WHERE status='failed'")["dismissed_at"]
+    with pytest.raises(PermanentError, match="here already"):
+        ingest.attach_file(db, settings, source, video)
+    other = ingest.add_youtube(db, "https://youtu.be/zzzzzzzzzzz", channel_auth)
+    with pytest.raises(DuplicateError):
+        ingest.attach_file(db, settings, other, video)
+    rights.revoke(db, channel_auth)
+    with pytest.raises(RightsError):
+        ingest.attach_file(db, settings, other, tmp_path / "x.mp4")
+
+
+def test_a_file_cannot_prove_a_licence(db, settings, video):
+    auth = rights.add_authorization(db, "creative_commons", "X", "CC BY on YouTube", video_id=VID)
+    source = ingest.add_youtube(db, URL, auth)
+    with pytest.raises(RightsError, match="Creative Commons"):
+        ingest.attach_file(db, settings, source, video)
+
+
+@pytest.fixture
+def web(monkeypatch):
+    """YouTube's public pages for one channel, as documented. The real site cannot be reached from the tests."""
+
+    def get(url, params, timeout):
+        response = requests.Response()
+        response.status_code = 200
+        if "oembed" in url:
+            if "missing0000" in params["url"]:
+                response.status_code = 401
+            response._content = json.dumps(
+                {"title": "My talk", "author_name": "Aap ka Channel", "author_url": "https://www.youtube.com/@aap"}
+            ).encode()
+        else:
+            assert params == {"channel_id": CHANNEL}
+            response._content = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Aap ka Channel</title></feed>'
+        return response
+
+    def page(url, options, download):
+        assert not download
+        if url.rsplit("/", 1)[1] not in ("@aap", "aap"):
+            raise PermanentError("HTTP Error 404: Not Found")
+        return {"channel_id": CHANNEL, "channel": "Aap ka Channel"}
+
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(ingest, "_call_ytdlp", page)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        CHANNEL,
+        f"https://www.youtube.com/channel/{CHANNEL}/videos",
+        "https://www.youtube.com/@aap",
+        "youtube.com/@aap/featured",
+        "@aap",
+        "https://www.youtube.com/c/aap",
+        "https://m.youtube.com/user/aap",
+        URL + "&t=12",
+        f"https://youtu.be/{VID}?si=abc",
+    ],
+)
+def test_normal_links_find_the_channel(web, text):
+    link = ingest.look_up(text)
+    assert (link.channel_id, link.channel_name) == (CHANNEL, "Aap ka Channel")
+    assert link.video_id == (VID if VID in text else "")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "hello", "https://example.com/@aap", "https://youtube.com.evil.com/@aap", "https://www.youtube.com/feed/library",
+     "https://www.youtube.com/@nobody", "https://youtu.be/missing0000", "file:///@aap"],
+)  # fmt: skip
+def test_other_text_finds_nothing(web, text):
+    with pytest.raises(PermanentError):
+        ingest.look_up(text)
+
+
+def test_offline_lookup_says_so(monkeypatch):
+    def offline(*a, **k):
+        raise requests.ConnectionError("down")
+
+    monkeypatch.setattr(requests, "get", offline)
+    link = ingest.look_up(CHANNEL)
+    assert link.channel_id == CHANNEL and not link.channel_name and link.note
+    with pytest.raises(ClipAgentError, match="not reachable"):
+        ingest.look_up(URL)
+
+
+def test_mismatch_in_plain_words(db, settings, youtube):
+    auth = rights.add_authorization(
+        db, "own_channel", "Me", "I own this channel", channel_id=CHANNEL, channel_name="Aap ka Channel"
+    )
+    youtube["info"] |= {"channel_id": "UC" + "z" * 22, "channel": "Someone Else"}
+    source = ingest.add_youtube(db, URL, auth)
+    with pytest.raises(RightsError) as exc:
+        ingest.ingest_source(db, settings, source)
+    assert "Someone Else" in str(exc.value) and "Aap ka Channel" in str(exc.value)
+    assert "UC" not in str(exc.value) and youtube["downloads"] == 0

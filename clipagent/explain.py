@@ -9,8 +9,10 @@ _KNOWN = [
     (r"No space left|disk is full|Errno 28", "The disk is full.", "Delete files you no longer need, then press Retry."),
     (
         r"confirm you.re not a bot|HTTP Error 429|Too Many Requests",
-        "YouTube is refusing automatic downloads from this connection right now.",
-        "Wait a few hours. If it is your own video, download it in YouTube Studio and add it as a file instead.",
+        "YouTube refused the download: it asks for proof that a person is watching. This is YouTube's decision, not a"
+        " fault of your computer or your video. The agent does not try to get around it and has stopped trying.",
+        "Add the video as a file instead. For your own video: open YouTube Studio, choose Content, click the three dots"
+        " next to the video and then Download. Then press 'Add the file' next to the video on the Overview page.",
     ),
     (
         r"Private video|members-only|This video is (?:private|unavailable)|Video unavailable|has been removed|"
@@ -52,3 +54,40 @@ def explain(message: str | None) -> tuple[str, str]:
         if re.search(pattern, text):
             return what, todo
     return text or "Unknown problem", ""
+
+
+def explain_search(summary: dict | None) -> tuple[str, str]:
+    """Why a search for moments ended the way it did, and what can be done."""
+    if not summary:
+        return (
+            "No moment reached the minimum score. (This was checked by an older version, which kept no details.)",
+            "Press 'Analyse again'. The saved transcript is used, so it takes only a moment.",
+        )
+    if summary.get("again"):
+        done = []
+        if summary["added"]:
+            done.append(f"{summary['added']} new clips are being made")
+        if summary["promoted"]:
+            done.append(f"{summary['promoted']} low-score clips now count as good ones")
+        if done:
+            return f"Analysed again: {' and '.join(done)}.", ""
+        return "Analysed again: nothing new was found. The clips you have already cover the best moments.", ""
+    if summary["found"]:
+        return f"{summary['found']} good moments were found.", ""
+    best = max((b["score"] for b in summary["best"]), default=0)
+    reason = {
+        "no_speech": "Hardly any speech was heard, and no part stands out by its sound.",
+        "no_length": f"The {summary['words']} words are spread too thinly: no stretch of speech is long enough for a clip.",
+        "unclear": "The speech was hard to understand, so the captions would be full of mistakes.",
+        "incomplete": "No stretch begins and ends with a whole sentence.",
+        "weak": f"The best moment scored {best:.2f}, below the minimum of {summary['min_score']:.2f}.",
+    }[summary["why"]]
+    text = f"No good moment was found among {summary['words']} words. {reason}"
+    if summary["low"]:
+        return text, (
+            f"The best {summary['low']} are offered under Review, marked 'Low score'. Watch them and decide yourself."
+        )
+    return text, {
+        "no_speech": "Check that the video has sound. Videos without speech rarely make good clips.",
+        "unclear": "Use a recording with a clearer voice, or put a subtitle file (.srt) with the same name next to it.",
+    }.get(summary["why"], "Try a longer video, or lower min_score under [highlights] in config.toml.")

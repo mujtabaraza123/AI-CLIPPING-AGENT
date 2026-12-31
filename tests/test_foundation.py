@@ -9,7 +9,7 @@ from clipagent.config import load_settings
 from clipagent.db import Database
 from clipagent.errors import PermanentError, RetryLater
 from clipagent.explain import explain
-from clipagent.jobs import JobQueue, Worker, enqueue
+from clipagent.jobs import OPEN_FAILURES, JobQueue, Worker, enqueue
 from clipagent.logs import redact, setup_logging
 
 
@@ -222,3 +222,46 @@ def test_playlists_are_not_opened_as_videos(tmp_path):
         with pytest.raises(PermanentError, match="Not a readable"):
             media.probe(tmp_path / name)
     assert media.probe(tmp_path / "real.mp4").duration > 1
+
+
+def test_dismissed_failures_stay_in_the_history(db):
+    queue = JobQueue(db)
+    con_rows = [("render", 1), ("ingest", 2), ("publish", 1), ("publish", 2)]
+    for kind, target in con_rows:
+        db.run(
+            "INSERT INTO jobs (kind, target_id, status, run_after, created_at, updated_at) VALUES (?,?,'failed',0,0,0)",
+            kind, target,
+        )  # fmt: skip
+    db.run("INSERT INTO authorizations (kind, holder, evidence, created_at) VALUES ('own_file','a','b',0)")
+    db.run("INSERT INTO sources (kind, external_id, authorization_id, created_at) VALUES ('file','x',1,0)")
+    db.run(
+        "INSERT INTO clips (source_id, start, end, score, category, title, description, created_at)"
+        " VALUES (1,0,20,1,'x','t','d',0)"
+    )
+    for platform, status in (("youtube", "needs_review"), ("instagram", "failed")):
+        db.run(
+            "INSERT INTO publications (clip_id, platform, mode, status, privacy, approved_at)"
+            " VALUES (1,?,'live',?,'public',0)", platform, status,
+        )  # fmt: skip
+
+    def visible():
+        return [r["id"] for r in db.all(f"SELECT id FROM jobs WHERE {OPEN_FAILURES} ORDER BY id")]
+
+    assert visible() == [1, 2, 3, 4]
+    assert queue.dismiss(1) == 1 and visible() == [2, 3, 4]
+    assert queue.dismiss(3) == 0  # this post may be online: a person must look
+    assert queue.dismiss() == 2 and visible() == [3]
+    assert len(db.all("SELECT * FROM jobs WHERE status='failed'")) == 4
+    db.run("UPDATE publications SET status='published' WHERE id=1")
+    assert queue.dismiss() == 1 and visible() == []
+    # A post that becomes uncertain later is shown even if its job was dismissed before.
+    db.run("UPDATE publications SET status='needs_review' WHERE id=2")
+    assert visible() == [4]
+    assert queue.retry(1) and db.one("SELECT dismissed_at FROM jobs WHERE id=1")["dismissed_at"] is None
+
+
+def test_preferences(db):
+    assert db.preference("x") is None and db.preference("x", 3) == 3
+    db.prefer("x", {"a": 1})
+    db.prefer("x", {"a": 2})
+    assert db.preference("x") == {"a": 2}

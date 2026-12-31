@@ -18,6 +18,7 @@ from .cleanup import require_space
 from .config import Settings
 from .db import Database
 from .errors import PermanentError
+from .explain import explain_search
 from .jobs import JobQueue, Worker, enqueue
 from .publish import service
 from .render import render_clip
@@ -38,6 +39,7 @@ class Pipeline:
                 "ingest": self.ingest,
                 "transcribe": self.transcribe,
                 "analyze": self.analyze,
+                "reanalyze": self.reanalyze,
                 "render": self.render,
                 "publish": self.publish,
                 "discover": self.discover,
@@ -65,8 +67,13 @@ class Pipeline:
         self._next("transcribe", source_id)
 
     def transcribe(self, source_id: int) -> None:
-        source = self._source(source_id)
         self._stage(source_id, "transcribing")
+        self._listen(source_id)
+        self._next("analyze", source_id)
+
+    def _listen(self, source_id: int) -> None:
+        """Make the transcript and the loudness curve, unless they exist."""
+        source = self._source(source_id)
         levels_path = self._levels_path(source_id)
         known = self.db.one("SELECT 1 FROM transcripts WHERE source_id=?", source_id)
         if not known or not levels_path.exists():
@@ -92,7 +99,6 @@ class Pipeline:
                 if not known:
                     self._save_transcript(source_id, Transcript("none", "und", []))
             np.save(levels_path, levels)
-        self._next("analyze", source_id)
 
     def _save_transcript(self, source_id: int, transcript: Transcript) -> None:
         self.db.run(
@@ -112,65 +118,126 @@ class Pipeline:
         return Transcript.loads(row["backend"], row["language"], row["words"]).words
 
     def analyze(self, source_id: int) -> None:
+        if not self.db.one("SELECT 1 FROM clips WHERE source_id=?", source_id):
+            self._search(source_id)
+        self._finish_analysis(source_id)
+
+    def reanalyze(self, source_id: int) -> None:
+        """Search again with the saved transcript. Existing clips are never repeated or changed."""
+        self._listen(source_id)
+        self._search(source_id)
+        self._finish_analysis(source_id)
+
+    def analyse_again(self, source_id: int) -> None:
+        """Ask for a new search. The saved transcript is used, so this is quick."""
+        source = self._source(source_id)
+        if source is None:
+            raise PermanentError(f"Source {source_id} does not exist")
+        if not self.db.one("SELECT 1 FROM transcripts WHERE source_id=?", source_id):
+            raise PermanentError("This video has not been transcribed yet, so there is nothing to analyse again")
+        if not Path(source["path"] or "").is_file():
+            raise PermanentError("The library copy of this video was cleaned up. Add the file again to analyse it")
+        with self.db.tx() as con:
+            if con.execute(
+                "SELECT 1 FROM jobs WHERE kind IN ('ingest','transcribe','analyze','reanalyze') AND target_id=?"
+                " AND status IN ('queued','running')",
+                (source_id,),
+            ).fetchone():
+                raise PermanentError("This video is being worked on already")
+            enqueue(con, "reanalyze", source_id)
+            con.execute("UPDATE sources SET status='queued', error=NULL WHERE id=?", (source_id,))
+
+    def _finish_analysis(self, source_id: int) -> None:
+        found = self.db.one("SELECT 1 FROM clips WHERE source_id=?", source_id)
+        self._stage(source_id, "ready" if found else "no_highlights")
+
+    def _search(self, source_id: int) -> None:
         source = self._source(source_id)
         self._stage(source_id, "analyzing")
-        if not self.db.one("SELECT 1 FROM clips WHERE source_id=?", source_id):
-            found = highlights.find_highlights(
-                self._words(source_id),
-                np.load(self._levels_path(source_id)),
-                source["duration"],
-                self.settings.highlights,
-            )
-            roman = self.settings.render.urdu_script == "roman"
-            rows = []
-            for candidate in found:
-                hashes = dedupe.frame_hashes(
-                    Path(source["path"]), candidate.start, candidate.end - candidate.start
-                )
-                rows.append((candidate, hashes, metadata.describe(candidate, source["title"], roman=roman)))
-            with self.db.tx() as con:
-                existing = con.execute(
-                    "SELECT id, source_id, start, end, text, frame_hashes FROM clips"
-                ).fetchall()
-                for candidate, hashes, meta in rows:
-                    clip = {
-                        "source_id": source_id,
-                        "start": candidate.start,
-                        "end": candidate.end,
-                        "text": candidate.text,
-                        "frame_hashes": hashes,
-                    }
-                    original = dedupe.find_duplicate(clip, existing)
-                    clip_id = con.execute(
-                        "INSERT INTO clips (source_id, start, end, score, category, reasons, text, title,"
-                        " description, hashtags, status, duplicate_of, frame_hashes, created_at)"
-                        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (
-                            source_id,
-                            candidate.start,
-                            candidate.end,
-                            candidate.score,
-                            candidate.category,
-                            json.dumps(candidate.reasons),
-                            candidate.text,
-                            meta["title"],
-                            meta["description"],
-                            meta["hashtags"],
-                            "duplicate" if original else "proposed",
-                            original,
-                            json.dumps(hashes),
-                            time.time(),
-                        ),
-                    ).lastrowid
-                    existing.append(clip | {"id": clip_id, "frame_hashes": json.dumps(hashes)})
-                    if not original:
-                        enqueue(con, "render", clip_id)
-            if not rows:
-                log.info("Source %d has no moment above the minimum score", source_id)
-        self._stage(
-            source_id,
-            "ready" if self.db.one("SELECT 1 FROM clips WHERE source_id=?", source_id) else "no_highlights",
+        old = self.db.all("SELECT * FROM clips WHERE source_id=?", source_id)
+        # Low-score clips nobody has decided about may turn out to be good after all.
+        undecided = [
+            c
+            for c in old
+            if c["low_score"] == 1
+            and c["status"] in ("proposed", "rendered", "failed")
+            and not self.db.one("SELECT 1 FROM publications WHERE clip_id=?", c["id"])
+        ]
+        settled = [c for c in old if c["id"] not in {u["id"] for u in undecided}]
+        report = highlights.search(
+            self._words(source_id),
+            np.load(self._levels_path(source_id)),
+            source["duration"],
+            self.settings.highlights,
+            [(c["start"], c["end"]) for c in settled],
         )
+        promoted, new = {}, []
+        for candidate in report.chosen:
+            span = (candidate.start, candidate.end)
+            twin = next((c for c in undecided if dedupe.time_overlap(span, (c["start"], c["end"])) > 0.5), None)
+            if twin:
+                promoted[twin["id"]] = candidate.score
+            elif not any(highlights.shared(span, (c["start"], c["end"])) > 1 for c in undecided):
+                new.append((candidate, 0))
+        if not old:
+            new += [(candidate, 1) for candidate in report.low]
+        roman = self.settings.render.urdu_script == "roman"
+        rows = []
+        for candidate, low in new:
+            hashes = dedupe.frame_hashes(Path(source["path"]), candidate.start, candidate.end - candidate.start)
+            rows.append((candidate, low, hashes, metadata.describe(candidate, source["title"], roman=roman)))
+        added = 0
+        with self.db.tx() as con:
+            for clip_id, score in promoted.items():
+                con.execute("UPDATE clips SET low_score=0, score=? WHERE id=?", (score, clip_id))
+            existing = con.execute("SELECT id, source_id, start, end, text, frame_hashes FROM clips").fetchall()
+            for candidate, low, hashes, meta in rows:
+                clip = {
+                    "source_id": source_id,
+                    "start": candidate.start,
+                    "end": candidate.end,
+                    "text": candidate.text,
+                    "frame_hashes": hashes,
+                }
+                original = dedupe.find_duplicate(clip, existing)
+                if original and old:
+                    continue  # a search that is repeated must not collect more and more duplicates
+                clip_id = con.execute(
+                    "INSERT INTO clips (source_id, start, end, score, category, reasons, text, title,"
+                    " description, hashtags, status, duplicate_of, frame_hashes, created_at, low_score)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        source_id,
+                        candidate.start,
+                        candidate.end,
+                        candidate.score,
+                        candidate.category,
+                        json.dumps(candidate.reasons),
+                        candidate.text,
+                        meta["title"],
+                        meta["description"],
+                        meta["hashtags"],
+                        "duplicate" if original else "proposed",
+                        original,
+                        json.dumps(hashes),
+                        time.time(),
+                        low,
+                    ),
+                ).lastrowid
+                existing.append(clip | {"id": clip_id, "frame_hashes": json.dumps(hashes)})
+                if not original:
+                    added += 1
+                    enqueue(con, "render", clip_id)
+            summary = report.summary | {
+                "found": len(report.chosen),
+                "low": 0 if old else len(report.low),
+                "added": added,
+                "promoted": len(promoted),
+                "again": bool(old),
+                "at": time.time(),
+            }
+            con.execute("UPDATE sources SET analysis=? WHERE id=?", (json.dumps(summary), source_id))
+        log.info("Source %d: %s", source_id, explain_search(summary)[0])
 
     def render(self, clip_id: int) -> None:
         while True:  # again if a person changes the title or captions meanwhile
@@ -213,6 +280,8 @@ class Pipeline:
 
     def schedule_discovery(self) -> None:
         """Queue a feed check for every watched channel that is due."""
+        if ingest.youtube_paused(self.db):
+            return
         due = time.time() - self.settings.ingest.discover_every_hours * 3600
         with self.db.tx() as con:
             for row in con.execute(
@@ -225,6 +294,8 @@ class Pipeline:
     def on_failure(self, kind: str, target_id: int, message: str) -> None:
         if kind in ("ingest", "transcribe", "analyze"):
             self.db.run("UPDATE sources SET status='failed', error=? WHERE id=?", message, target_id)
+        elif kind == "reanalyze":
+            self._finish_analysis(target_id)  # what was there before is still there; the job shows the error
         elif kind == "render":
             self.db.run(
                 "UPDATE clips SET status='failed', error=? WHERE id=? AND status='proposed'", message, target_id

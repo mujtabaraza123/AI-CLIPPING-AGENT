@@ -65,8 +65,10 @@ def test_a_breath_does_not_end_an_unmarked_urdu_sentence():
     words, at = say("ہر شخص کو اپنے ملک میں آزادی سے", 0, gap=1.0)
     more, at = say("رہنے کا حق حاصل ہے", at, gap=1.0)
     last, _ = say("تعلیم سب کے لیے مفت ہوگی اور لازمی ہوگی یہ قانون ہے", at)
-    first, second, third = highlights.split_sentences(words + more + last)
+    first, second, third, *rest = highlights.split_sentences(words + more + last)
     assert not first.closes and not second.opens and second.closes and third.opens
+    # "... hogi aur lazmi hogi": two complete statements, although the speaker does not pause between them.
+    assert third.closes and [r.text for r in rest] == ["اور لازمی ہوگی یہ قانون ہے"]
 
 
 def test_words_that_cannot_begin_an_urdu_sentence():

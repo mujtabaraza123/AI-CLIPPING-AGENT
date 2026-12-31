@@ -17,9 +17,10 @@ from clipagent import captions, cleanup, ingest, rights
 from clipagent.config import load_settings
 from clipagent.db import Database
 from clipagent.errors import ClipAgentError
-from clipagent.explain import explain
-from clipagent.jobs import JobQueue
+from clipagent.explain import explain, explain_search
+from clipagent.jobs import DISMISSABLE, OPEN_FAILURES, JobQueue
 from clipagent.logs import setup_logging
+from clipagent.pipeline import Pipeline
 from clipagent.publish import service
 
 st.set_page_config(page_title="Clip agent", page_icon="🎬", layout="wide")
@@ -40,6 +41,7 @@ _logging(str(settings.logs_dir))
 db = Database(settings.db_path)
 MODE = settings.publishing.mode
 PAGE_SIZE = 8
+VIDEO_TYPES = ["mp4", "mov", "mkv", "webm", "m4v", "avi"]
 NAMES = {"youtube": "YouTube", "instagram": "Instagram"}
 
 
@@ -126,6 +128,102 @@ def sidebar() -> None:
         st.rerun()
 
 
+def _name(source) -> str:
+    return plain(source["title"]) or f"Video {source['id']} ({plain(source['url']) or 'file'})"
+
+
+def _failed_videos() -> None:
+    """Videos that failed and whose failure nobody has dismissed."""
+    for source in db.all(
+        "SELECT s.*, (SELECT j.id FROM jobs j WHERE j.target_id=s.id"
+        " AND j.kind IN ('ingest','transcribe','analyze') AND j.status='failed' ORDER BY j.id DESC) AS job,"
+        " (SELECT j.dismissed_at FROM jobs j WHERE j.target_id=s.id AND j.kind IN"
+        " ('ingest','transcribe','analyze') AND j.status='failed' ORDER BY j.id DESC) AS dismissed_at"
+        " FROM sources s WHERE s.status='failed' ORDER BY s.id DESC LIMIT 50"
+    ):
+        if source["dismissed_at"]:
+            continue
+        with st.container(border=True):
+            text, button = st.columns([5, 1])
+            with text:
+                st.write(f"**{_name(source)}** could not be processed.")
+                show_problem(source["error"])
+            if source["job"] and button.button("Dismiss", key=f"dismiss_source{source['id']}"):
+                act(JobQueue(db).dismiss, source["job"], success="Hidden here. It stays in the history.")
+            if source["kind"] == "youtube" and not source["path"]:
+                _file_instead(source)
+
+
+def _file_instead(source) -> None:
+    key = source["id"]
+    with st.expander("Add the file"):
+        upload = st.file_uploader("The same video as a file", type=VIDEO_TYPES, key=f"instead{key}")
+        same = st.checkbox(
+            f"This file is the video {source['url']}, and permission #{source['authorization_id']} covers it",
+            key=f"same{key}",
+        )
+        if st.button("Use this file", key=f"use{key}", disabled=not (upload and same)):
+            act(
+                _with_upload,
+                upload,
+                lambda path: ingest.attach_file(db, settings, key, path),
+                success="File added. The video is being processed.",
+            )
+
+
+def _videos_without_moments() -> None:
+    for source in db.all("SELECT * FROM sources WHERE status='no_highlights' ORDER BY id DESC LIMIT 20"):
+        summary = json.loads(source["analysis"]) if source["analysis"] else None
+        what, todo = explain_search(summary)
+        with st.container(border=True):
+            st.warning(f"**{_name(source)}** has no clips. {what}" + (f" **What to do:** {todo}" if todo else ""))
+            if summary and summary["best"]:
+                _best_moments(summary)
+            if st.button("Analyse again", key=f"again{source['id']}"):
+                act(
+                    Pipeline(db, settings).analyse_again,
+                    source["id"],
+                    success="The video is being analysed again.",
+                )
+
+
+def _best_moments(summary: dict) -> None:
+    st.dataframe(
+        [
+            {
+                "from": f"{int(b['start'] // 60)}:{int(b['start'] % 60):02}",
+                "seconds": round(b["end"] - b["start"]),
+                "score": f"{b['score']:.2f}",
+                "needed": f"{summary['min_score']:.2f}",
+                "what lowered it": ", ".join(b["weak"]) or "nothing in particular",
+            }
+            for b in summary["best"]
+        ],
+        hide_index=True,
+        width="stretch",
+    )
+
+
+def _analyse_again() -> None:
+    """For videos that have clips: a newer version, or other settings, may find more."""
+    rows = db.all(
+        "SELECT * FROM sources s WHERE status IN ('ready','no_highlights') AND path IS NOT NULL"
+        " AND EXISTS (SELECT 1 FROM transcripts WHERE source_id=s.id) ORDER BY id DESC LIMIT 200"
+    )
+    if not rows:
+        return
+    with st.expander("Look for more moments in a video"):
+        st.caption("Uses the saved transcript, so it is quick. Clips you have are kept and never made twice.")
+        names = {r["id"]: f"{r['id']}: {r['title']}" for r in rows}
+        chosen = st.selectbox("Video", list(names), format_func=names.get)
+        analysis = next(r["analysis"] for r in rows if r["id"] == chosen)
+        if analysis:
+            st.write(f"Last time: {explain_search(json.loads(analysis))[0]}")
+            _best_moments(json.loads(analysis))
+        if st.button("Analyse this video again"):
+            act(Pipeline(db, settings).analyse_again, chosen, success="The video is being analysed again.")
+
+
 def overview() -> None:
     def count(sql: str) -> int:
         return db.one(f"SELECT COUNT(*) AS n FROM {sql}")["n"]
@@ -141,7 +239,7 @@ def overview() -> None:
                 " (SELECT 1 FROM publications WHERE clip_id=c.id)",
             ),
             ("Jobs waiting", "jobs WHERE status IN ('queued','running')"),
-            ("Jobs failed", "jobs WHERE status='failed'"),
+            ("Jobs failed", f"jobs WHERE {OPEN_FAILURES}"),
             ("Published", "publications WHERE status='published'"),
         ),
         strict=True,
@@ -150,19 +248,19 @@ def overview() -> None:
     uncertain = count("publications WHERE status='needs_review'")
     if uncertain:
         st.error(f"{uncertain} posts need your decision. See Publishing.")
+    _failed_videos()
+    _videos_without_moments()
     st.subheader("Sources")
     rows = db.all(
         "SELECT s.id, s.title, s.kind, s.status, t.backend AS transcript, s.error, s.created_at AS added"
         " FROM sources s LEFT JOIN transcripts t ON t.source_id=s.id ORDER BY s.id DESC LIMIT 50"
     )
     for row in rows[:5]:
-        if row["status"] == "failed":
-            st.write(f"**{plain(row['title']) or 'Video ' + str(row['id'])}** could not be processed.")
-            show_problem(row["error"])
-        elif row["status"] in WORKING:
+        if row["status"] in WORKING:
             st.info(f"**{plain(row['title'])}**: {WORKING[row['status']]}{_progress(row['id'])}")
     if rows:
         table(rows, ("added",))
+        _analyse_again()
     else:
         st.info("No videos yet. Record an authorization and add a video under Add videos.")
     mix = db.all(
@@ -174,49 +272,102 @@ def overview() -> None:
         st.bar_chart({r["category"]: r["clips"] for r in mix}, horizontal=True, height=60 + 40 * len(mix))
 
 
+def _find_link(text: str) -> None:
+    st.session_state["link"] = None
+    st.session_state["link"] = ingest.look_up(text)
+
+
+def _pasted_link(kind: str) -> tuple[bool, ingest.Link | None, bool]:
+    """Ask for a normal link. Returns whether to go on, what it points to, and whether only that video is meant."""
+    text = st.text_input(
+        "Link to the channel, or to any video of it" if kind != "public_domain" else "Link to the video",
+        placeholder="https://www.youtube.com/...",
+        key="rights_link",
+    )
+    if st.button("Find the channel", disabled=not text.strip()):
+        with st.spinner("Asking YouTube for the name..."):
+            act(_find_link, text, success="Please check what was found.")
+    link = st.session_state.get("link")
+    if not link:
+        st.caption("Paste the link and press the button. You see the name before anything is saved.")
+        return False, None, False
+    with st.container(border=True):
+        st.write(f"Channel: **{plain(link.channel_name) or 'name unknown'}**")
+        if link.video_id:
+            st.write(f"Video: **{plain(link.video_title) or link.video_id}**")
+        st.caption(link.note or f"Channel ID: {link.channel_id}")
+    if kind == "own_channel" and not link.channel_id:
+        st.error("The channel could not be identified. Paste the link to the channel itself.")
+        return False, link, False
+    if kind == "public_domain" and not link.video_id:
+        st.error("Public domain is recorded for one video at a time. Paste the link to the video.")
+        return False, link, False
+    if kind in ("own_channel", "public_domain") or not link.video_id:
+        return True, link, kind == "public_domain"
+    if not link.channel_id:
+        return True, link, True
+    only = st.radio(
+        "What does the permission cover?",
+        [True, False],
+        format_func=lambda one: (
+            "Only this video" if one else f"All videos of {link.channel_name or 'the channel'}"
+        ),
+    )
+    return True, link, only
+
+
 def _authorization_form() -> None:
     kind = st.selectbox("What gives you the right to use it?", list(rights.KINDS), format_func=rights.KINDS.get)
+    link, only = None, False
+    if kind != "own_file":
+        found, link, only = _pasted_link(kind)
+        if not found:
+            return
     n = st.session_state.get("form_round", 0)  # input survives a mistake and is cleared after a success
     with st.form(f"authorize{n}"):
         holder = st.text_input("Rights holder", key=f"holder{n}")
         evidence = st.text_area(
             "Evidence", placeholder="For example: signed release of 3 May 2026, kept in Drive", key=f"evidence{n}"
         )
-        channel = video = ""
         watch = False
-        if kind in ("own_channel", "permission", "creative_commons"):
-            channel = st.text_input("Channel ID", placeholder="UC...", key=f"channel{n}")
-        if kind in ("permission", "creative_commons", "public_domain"):
-            video = st.text_input("Video ID", help="Limits the authorization to one video", key=f"video{n}")
-        if kind in ("own_channel", "permission", "creative_commons"):
+        if link and not only:
             watch = st.checkbox("Process new videos of this channel automatically", key=f"watch{n}")
         credit = st.text_input("Credit line for every post (optional)", key=f"credit{n}")
-        confirmed = st.checkbox("I confirm that this statement is true", key=f"confirm{n}")
+        what = "my own files"
+        if link:
+            name = plain(link.channel_name or link.channel_id)
+            what = f"the video “{plain(link.video_title or link.video_id)}”" if only else f"the videos of “{name}”"
+        confirmed = st.checkbox(f"I confirm that I have the right to use {what}", key=f"confirm{n}")
         if st.form_submit_button("Save authorization"):
             if not confirmed:
-                st.error("Please confirm the statement.")
+                st.error("Please confirm the statement. A link alone does not give you the right to use a video.")
             else:
                 act(
-                    rights.add_authorization,
-                    db,
+                    _save_authorization,
                     kind,
                     holder,
                     evidence,
-                    channel_id=channel,
-                    video_id=video,
+                    channel_id=link.channel_id if link and not only else "",
+                    video_id=link.video_id if link and only else "",
+                    channel_name=link.channel_name if link else "",
                     attribution=credit,
                     watch=watch,
                     success="Authorization saved.",
                 )
 
 
-def _add_upload(upload, authorization: int, title: str) -> None:
+def _save_authorization(kind: str, holder: str, evidence: str, **details) -> None:
+    rights.add_authorization(db, kind, holder, evidence, **details)
+    st.session_state.pop("link", None)
+
+
+def _with_upload(upload, use) -> None:
     with tempfile.TemporaryDirectory(dir=settings.work_dir) as folder:
         path = Path(folder) / f"upload{Path(upload.name).suffix.lower()}"
         with open(path, "wb") as handle:
             while block := upload.read(1 << 20):
                 handle.write(block)
-        ingest.add_file(db, settings, path, authorization, title or Path(upload.name).stem)
+        use(path)
 
 
 def add_videos() -> None:
@@ -230,13 +381,23 @@ def add_videos() -> None:
         if not active:
             st.info("Every video needs an authorization. Save one first.")
             return
-        names = {a["id"]: f"#{a['id']} {a['kind']}: {a['holder']}" for a in active}
+        names = {
+            a["id"]: f"#{a['id']} {rights.KINDS[a['kind']]}: {a['channel_name'] or a['holder']}"
+            + (" (one video)" if a["video_id"] else "")
+            for a in active
+        }
         chosen = st.selectbox("Authorization", list(names), format_func=names.get)
         if next(a for a in active if a["id"] == chosen)["kind"] == "own_file":
-            upload = st.file_uploader("Video file", type=["mp4", "mov", "mkv", "webm", "m4v", "avi"])
+            upload = st.file_uploader("Video file", type=VIDEO_TYPES)
             title = st.text_input("Title")
             if st.button("Add file", disabled=upload is None):
-                act(_add_upload, upload, chosen, title, success="File added to the queue.")
+                name = title or Path(upload.name).stem
+                act(
+                    _with_upload,
+                    upload,
+                    lambda path: ingest.add_file(db, settings, path, chosen, name),
+                    success="File added to the queue.",
+                )
         else:
             url = st.text_input("YouTube link", key=f"url{st.session_state.get('form_round', 0)}")
             if st.button("Add video"):
@@ -361,6 +522,12 @@ def _clip_card(clip) -> None:
                 f" · {clip['end'] - clip['start']:.0f}s"
             )
             st.caption(f"{plain(clip['source_title'])} at {int(clip['start'] // 60)}:{int(clip['start'] % 60):02}")
+            if clip["low_score"]:
+                st.warning(
+                    "**Low score.** For review only: nothing better was found in this video."
+                    if clip["low_score"] == 1
+                    else "**Low score**, accepted by you."
+                )
             reasons = json.loads(clip["reasons"])
             if reasons:
                 st.caption("Picked for: " + ", ".join(reasons))
@@ -372,7 +539,10 @@ def _clip_card(clip) -> None:
                 show_problem(clip["error"])
             if clip["duplicate_of"]:
                 st.caption(f"Repeats clip {clip['duplicate_of']}")
-            if clip["status"] == "rendered":
+            if clip["status"] == "rendered" and clip["low_score"] == 1:
+                if st.button("Accept this clip", key=f"accept{clip['id']}", help="After that you can approve it"):
+                    act(service.accept_low_score, db, clip["id"], success=f"Clip {clip['id']} accepted.")
+            elif clip["status"] == "rendered":
                 _approval(clip)
             if clip["status"] in ("rendered", "failed") and st.button("Reject", key=f"reject{clip['id']}"):
                 act(service.reject, db, clip["id"], success=f"Clip {clip['id']} rejected.")
@@ -453,6 +623,7 @@ JOBS = {
     "ingest": "Fetching video",
     "transcribe": "Listening to video",
     "analyze": "Finding moments in video",
+    "reanalyze": "Finding more moments in video",
     "render": "Making clip",
     "publish": "Posting",
     "discover": "Checking channel",
@@ -485,18 +656,32 @@ def _progress(source_id: int) -> str:
 
 
 def jobs() -> None:
-    for job in db.all("SELECT * FROM jobs WHERE status='failed' ORDER BY id DESC LIMIT 20"):
+    failures = db.all(
+        f"SELECT *, {DISMISSABLE} AS dismissable FROM jobs WHERE {OPEN_FAILURES} ORDER BY id DESC LIMIT 20"
+    )
+    if any(job["dismissable"] for job in failures):
+        head, button = st.columns([3, 1])
+        head.caption("Dismissed failures disappear from here. They stay in the queue table below.")
+        if button.button("Dismiss all"):
+            act(JobQueue(db).dismiss, success="All hidden, except posts that need your decision.")
+    for job in failures:
         line, button = st.columns([3, 1])
         with line:
             st.write(f"**{JOBS.get(job['kind'], job['kind'])} {job['target_id']}** failed.")
             show_problem(job["error"])
         if job["kind"] != "publish" and button.button("Retry", key=f"retry{job['id']}"):
             act(JobQueue(db).retry, job["id"], success="Job queued again.")
+        if job["dismissable"]:
+            if button.button("Dismiss", key=f"dismiss{job['id']}"):
+                act(JobQueue(db).dismiss, job["id"], success="Hidden here. It stays in the history.")
+        else:
+            button.caption("Needs your decision under Publishing, so it cannot be hidden.")
     _disk()
     st.subheader("Queue")
     table(
         db.all(
-            "SELECT id, kind, target_id AS target, status, attempts, run_after AS due, error FROM jobs"
+            "SELECT id, kind, target_id AS target, CASE WHEN dismissed_at IS NULL THEN status"
+            " ELSE status || ' (dismissed)' END AS status, attempts, run_after AS due, error FROM jobs"
             " ORDER BY status IN ('running','queued') DESC, id DESC LIMIT 100"
         ),
         ("due",),

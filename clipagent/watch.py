@@ -5,6 +5,7 @@ authorization, and revoking it ends the watching. Files in the folder are only r
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
@@ -67,6 +68,16 @@ def stop(db: Database) -> None:
     db.prefer(_KEY, None)
 
 
+def _in_use(path: Path) -> bool:
+    """Whether another program still writes the file. Windows gives a file its full size when copying begins, so
+    the size does not tell. It refuses a second writer meanwhile, which does. Opening it changes nothing."""
+    try:
+        with path.open("r+b" if os.access(path, os.W_OK) else "rb"):
+            return False
+    except PermissionError:
+        return True
+
+
 def look(db: Database) -> int:
     """Find new videos that are completely copied, and queue them. Returns how many."""
     chosen = current(db)
@@ -91,7 +102,9 @@ def look(db: Database) -> int:
                 stat.st_mtime,
                 now,
             )
-        elif row["state"] == "new" and now - row["seen_at"] >= SETTLED and stat.st_size:
+        elif (
+            row["state"] == "new" and now - row["seen_at"] >= SETTLED and stat.st_size and not _in_use(Path(path))
+        ):
             with db.tx() as con:
                 number = con.execute("SELECT rowid FROM watched_files WHERE path=?", (path,)).fetchone()[0]
                 con.execute("UPDATE watched_files SET state='queued' WHERE path=?", (path,))
@@ -110,15 +123,15 @@ def bring_in(db: Database, settings: Settings, number: int) -> None:
         result = ("skipped", "The folder is not watched any more")
     elif not path.exists():
         result = ("gone", "The file was taken away")
+    elif _in_use(path) or (path.stat().st_size, path.stat().st_mtime) != (row["size"], row["mtime"]):
+        db.run("UPDATE watched_files SET state='new', seen_at=? WHERE rowid=?", time.time(), number)
+        return  # it is being written again; the next look waits until it is finished
     else:
         try:
             source = ingest.add_file(db, settings, path, chosen["authorization_id"])
             result = ("added", f"Video {source}")
         except DuplicateError as exc:
             result = ("known", str(exc))
-        except PermissionError:
-            db.run("UPDATE watched_files SET state='new', seen_at=? WHERE rowid=?", time.time(), number)
-            return  # another program still writes it
     db.run("UPDATE watched_files SET state=?, message=? WHERE rowid=?", *result, number)
 
 

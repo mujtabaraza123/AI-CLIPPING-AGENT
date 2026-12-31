@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import sys
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -284,6 +285,39 @@ def test_watch_folder(db, settings, video, tmp_path, monkeypatch):
     pipeline.worker().drain()
     assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 1
     assert db.one("SELECT state FROM watched_files WHERE path LIKE '%same again%'")["state"] == "known"
+
+
+def test_file_that_is_still_written_is_left_alone(db, settings, video, tmp_path, monkeypatch):
+    watch.begin(db, settings, str(tmp_path / "in"), "Me", confirmed=True)
+    film = tmp_path / "in" / "a.mp4"
+    shutil.copy(video, film)
+    watch.look(db)
+    settle(db)
+    if sys.platform == "win32":  # really locked, the way Explorer does it: others may read, but not write
+        import _winapi
+
+        handle = _winapi.CreateFile(str(film), 0x40000000, 1, 0, 3, 0, 0)
+        assert watch.look(db) == 0
+        _winapi.CloseHandle(handle)
+    else:
+        with monkeypatch.context() as patch:
+            patch.setattr(watch, "_in_use", lambda path: True)
+            assert watch.look(db) == 0
+    assert watch.look(db) == 1
+    with film.open("ab") as file:  # it changes again before its turn
+        file.write(b"more")
+    Pipeline(db, settings).worker().drain()
+    assert not db.all("SELECT * FROM sources")
+    assert db.one("SELECT state FROM watched_files")["state"] == "new"
+    before = film.read_bytes(), film.stat().st_mtime
+    film.chmod(0o444)  # a write-protected file is not "in use"
+    watch.look(db)
+    settle(db)
+    assert watch.look(db) == 1
+    Pipeline(db, settings).worker().drain()
+    film.chmod(0o644)
+    assert db.one("SELECT state FROM watched_files")["state"] == "added"
+    assert (film.read_bytes(), film.stat().st_mtime) == before
 
 
 def test_watching_ends_with_the_permission(db, settings, video, tmp_path):

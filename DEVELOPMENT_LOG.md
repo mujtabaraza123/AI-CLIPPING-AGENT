@@ -387,7 +387,8 @@ folder it found). All five jobs on GitHub passed; Windows ran 308 tests.
 
 - **Watch folder (14).** The person states once that everything in the folder is their own. That is an ordinary
   authorization, so revoking it stops the watching. Home, Desktop, Downloads and Documents are refused, because they hold
-  other files. A file is taken when its size has not changed for 15 seconds. Files are copied, never moved or deleted.
+  other files. A file is taken when it has not changed for 15 seconds and no
+  other program writes it (Windows gives a file its full size when copying begins). Files are copied, never moved or deleted.
 - **Weekly review (15).** Ten clips on one page. Nothing is ticked in advance, and there is no "approve all": each tick is
   one clip for one platform. A video that is made again after a correction needs a new look and new ticks. One problem
   does not stop the other decisions. Instagram ticks lead to a list for posting by hand.
@@ -409,3 +410,6 @@ folder it found). All five jobs on GitHub passed; Windows ran 308 tests.
 - YouTube, Google and Instagram were never contacted. The look-up of a channel by link and the bot check are tested with
   recorded or made-up answers.
 - Words written as figures in another form (for example "25-A" heard as "25 a") may be marked only in part.
+
+Mistake: commits c4ef904 and 93496ad also contained seven copies of public test logs (`log_*.txt`) from GitHub. They held
+no secrets and were removed in the next commit.
